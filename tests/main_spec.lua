@@ -197,7 +197,37 @@ describe("the bar in game", function()
 		end
 	end)
 
+	it("keeps counting when combat starts during a meal", function()
+		FakeWoW.Eat(FakeWoW.BUFF_FOOD)
+		FakeWoW.Advance(1)
+		FakeWoW.Combat(true)
+		local before = bar:GetValue()
+		FakeWoW.Advance(2)
+		assert.is_true(bar:IsShown())
+		assert.truthy(bar:GetValue() < before)
+		FakeWoW.StopEating()
+		FakeWoW.Advance(0.1)
+		assert.is_false(bar:IsShown())
+	end)
+
 	describe("cost", function()
+		-- Whether any frame of the addon gets the player's casts.
+		local function ListensToCasts()
+			for _, frame in ipairs(FakeWoW.frames) do
+				if frame.events.UNIT_SPELLCAST_SUCCEEDED then return true end
+			end
+			return false
+		end
+
+		it("hears no casts in combat, where no food can be eaten, and shows meals again after", function()
+			FakeWoW.Combat(true)
+			assert.is_false(ListensToCasts())
+			FakeWoW.Combat(false)
+			FakeWoW.Eat(FakeWoW.BUFF_FOOD)
+			FakeWoW.Advance(0.1)
+			assert.is_true(bar:IsShown())
+		end)
+
 		-- A busy moment of normal play: other units' buffs, the player's own buffs and casts.
 		local function Play()
 			for _ = 1, 5 do

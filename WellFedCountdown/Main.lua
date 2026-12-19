@@ -219,6 +219,18 @@ function handlers.PLAYER_LOGIN()
 		WellFedCountdownSelfTest = ns.SelfTest.Init(WellFedCountdownSelfTest)
 		Register("PLAYER_ENTERING_WORLD")
 	end
+	Register("PLAYER_REGEN_DISABLED")
+	Register("PLAYER_REGEN_ENABLED")
+	if not InCombatLockdown() then Register("UNIT_SPELLCAST_SUCCEEDED", "player") end
+end
+
+-- No food can be eaten in combat: no casts are heard there. A meal already running goes on (it
+-- follows the buffs, not the casts).
+function handlers.PLAYER_REGEN_DISABLED()
+	events:UnregisterEvent("UNIT_SPELLCAST_SUCCEEDED")
+end
+
+function handlers.PLAYER_REGEN_ENABLED()
 	Register("UNIT_SPELLCAST_SUCCEEDED", "player")
 end
 

@@ -153,7 +153,7 @@ function Frame:GetHeight() return self.height or 18 end
 
 local GLOBALS = { "CreateFrame", "UIParent", "GetTime", "C_UnitAuras", "C_Spell", "C_Item", "C_Timer", "C_AddOns", "C_Texture",
 	"IsShiftKeyDown", "SlashCmdList", "print", "ReloadUI", "GetBuildInfo", "GetLocale", "StaticPopupDialogs",
-	"StaticPopup_Show", "date", "time", "Screenshot", "HideUIPanel", "Settings", "SettingsPanel", "hooksecurefunc", "CreateSettingsButtonInitializer",
+	"StaticPopup_Show", "date", "time", "Screenshot", "HideUIPanel", "InCombatLockdown", "Settings", "SettingsPanel", "hooksecurefunc", "CreateSettingsButtonInitializer",
 	"CreateSettingsListSectionHeaderInitializer", "WellFedCountdownDB", "WellFedCountdownSelfTest", "WellFedCountdownFrame", "SLASH_WELLFEDCOUNTDOWN1" }
 
 function FakeWoW.Install()
@@ -164,6 +164,8 @@ function FakeWoW.Install()
 	FakeWoW.overflow, FakeWoW.lastAuraID = nil, 0
 	FakeWoW.auraReads, FakeWoW.textReads = 0, 0 -- how often the addon read buffs and spell texts
 	FakeWoW.notLoaded = {} -- spell IDs the client has no data for yet: no name, no text, loading fails
+	FakeWoW.inCombat = false
+	InCombatLockdown = function() return FakeWoW.inCombat end
 
 	CreateFrame = function(_, name, parent) return NewFrame(name, parent) end
 	CreateColor = function(r, g, b, a) return { r = r, g = g, b = b, a = a, SetRGBA = function() end } end
@@ -425,6 +427,12 @@ function FakeWoW.Drag(frame, dx, dy, shift)
 	end
 	frame.scripts.OnDragStop(frame)
 	FakeWoW.shift = false
+end
+
+-- Combat starts or ends, as the client reports it. Food cannot be used in combat.
+function FakeWoW.Combat(on)
+	FakeWoW.inCombat = on
+	FakeWoW.Fire(on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED")
 end
 
 return FakeWoW

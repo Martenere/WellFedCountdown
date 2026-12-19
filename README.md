@@ -10,7 +10,7 @@ did not come.
 - Three styles: Blizzlike, Neutral and Hypermodern. Pick one in Options > AddOns > WellFedCountdown
   (or type `/wfc`). While that page is open, the bar plays a preview so you see your choice.
 - Shift-drag the bar to move it, also during the preview. `/wfc test` shows it for a moment.
-  `/wfc reset` puts it back in the middle.
+  `/wfc reset` puts it back in its first place, a little below the middle of the screen.
 - Works with English and German game clients.
 
 ## Install

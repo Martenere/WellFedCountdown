@@ -2,6 +2,7 @@
 ## Title: WellFedCountdown
 ## Notes: Counts down to Well Fed while you eat buff food.
 ## Author: Marten Elfving
+## IconTexture: Interface\Icons\INV_Misc_Fork&Knife
 ## Version: @project-version@
 #@debug@
 ## SavedVariables: WellFedCountdownDB, WellFedCountdownSelfTest
