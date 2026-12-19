@@ -297,8 +297,8 @@ SlashCmdList.WELLFEDCOUNTDOWN = Guarded(function(msg)
 		ns.TestBar()
 	elseif msg == "reset" and bar then
 		bar:ResetPosition()
-	elseif (msg == "selftest" or msg == "selftest shots") and ns.SelfTest then
-		ns.SelfTest.Request(msg == "selftest shots") -- for development: see scripts/selftest.sh
+	elseif ns.SelfTest and (msg == "selftest" or msg == "selftest shots" or msg == "selftest cutouts") then
+		ns.SelfTest.Request(msg:match("^selftest (%a+)$")) -- for development: see scripts/selftest.sh
 	elseif msg == "" and ns.Options.category then
 		ns.Options.Open()
 	else

@@ -43,9 +43,10 @@ function SelfTest.Init(db)
 	return saved
 end
 
--- shots: also take a screenshot of the bar in each style.
-function SelfTest.Request(shots)
-	saved.pending = { shots = shots or false }
+-- mode: nil for the checks only; "shots" also takes a screenshot of the bar in each style;
+-- "cutouts" takes the README pictures instead (scripts/screens.sh).
+function SelfTest.Request(mode)
+	saved.pending = { shots = mode == "shots", cutouts = mode == "cutouts" }
 	print(ns.TITLE .. ": reloading to run the self-test.")
 	ReloadUI()
 end
@@ -165,7 +166,10 @@ function SelfTest.OnEnteringWorld()
 			local ok, err = pcall(SelfTest.Run, shots)
 			if not ok then SelfTest.LogError(err) end
 		end
-		if type(pending) == "table" and pending.shots then SelfTest.Shots(Run) else Run(nil) end
+		if type(pending) ~= "table" then return Run(nil) end
+		if pending.shots then return SelfTest.Shots(Run) end
+		if pending.cutouts then return SelfTest.Cutouts(Run) end
+		Run(nil)
 	end)
 end
 
@@ -206,6 +210,80 @@ function SelfTest.Shots(done)
 			Next()
 		end)
 	end)
+end
+
+-- README pictures: first the game without its UI, as the background; then per style the bar stopped
+-- mid-countdown, over black and then over white, so scripts/screens.sh can cut it out with real
+-- transparency. A bar shot's note is "rect x,y,w,h": the bar and its texts in screen pixels, from
+-- the top left.
+SelfTest.CUTOUT_AT = 1.7 -- seconds into the test countdown
+SelfTest.CUTOUT_PAD = { left = 50, right = 50, top = 20, bottom = 26 } -- UI units around the bar
+
+function SelfTest.Cutouts(done)
+	local db, shots, frame = WellFedCountdownDB, {}, WellFedCountdownFrame
+	local style, format, quality = db.style, GetCVar("screenshotFormat"), GetCVar("screenshotQuality")
+	SetCVar("screenshotFormat", "png")
+	SetCVar("screenshotQuality", "10")
+	local backdrop = CreateFrame("Frame", nil, UIParent)
+	backdrop:SetFrameStrata("BACKGROUND")
+	backdrop:SetAllPoints(UIParent)
+	backdrop:Hide()
+	local colour = backdrop:CreateTexture(nil, "BACKGROUND")
+	colour:SetAllPoints()
+
+	local function Rect()
+		local _, height = GetPhysicalScreenSize()
+		local scale = frame:GetEffectiveScale() * height / (UIParent:GetHeight() * UIParent:GetEffectiveScale())
+		local pad = SelfTest.CUTOUT_PAD
+		local left, top = frame:GetLeft() - pad.left, frame:GetTop() + pad.top
+		local w, h = frame:GetWidth() + pad.left + pad.right, frame:GetHeight() + pad.top + pad.bottom
+		return string.format("rect %d,%d,%d,%d", left * scale, height - top * scale, w * scale, h * scale)
+	end
+	local function Shot(name, note)
+		Screenshot()
+		shots[#shots + 1] = { style = name, note = note, at = time() }
+	end
+
+	local steps = {}
+	local function Then(wait, step) steps[#steps + 1] = { wait = wait, run = step } end
+	local hidden = not InCombatLockdown()
+	Then(0, function() if hidden then UIParent:Hide() end end)
+	Then(SelfTest.SHOT_WAIT, function() Shot("background") end)
+	Then(0.5, function() if hidden then UIParent:Show() end end)
+	local update
+	for _, name in ipairs(ns.Bar.ORDER) do
+		Then(0.5, function()
+			db.style = name
+			ns.TestBar()
+		end)
+		Then(SelfTest.CUTOUT_AT, function()
+			update = frame:GetScript("OnUpdate")
+			frame:SetScript("OnUpdate", nil)
+			colour:SetColorTexture(0, 0, 0, 1)
+			backdrop:Show()
+		end)
+		Then(SelfTest.SHOT_WAIT, function() Shot(name .. " black", Rect()) end)
+		Then(0.5, function() colour:SetColorTexture(1, 1, 1, 1) end)
+		Then(SelfTest.SHOT_WAIT, function() Shot(name .. " white", Rect()) end)
+		Then(0.5, function()
+			backdrop:Hide()
+			frame:SetScript("OnUpdate", update)
+		end)
+	end
+	local i = 0
+	local function Next()
+		i = i + 1
+		local step = steps[i]
+		if step then return C_Timer.After(step.wait, function()
+			step.run()
+			Next()
+		end) end
+		db.style = style
+		SetCVar("screenshotFormat", format)
+		SetCVar("screenshotQuality", quality)
+		done(shots)
+	end
+	Next()
 end
 
 -- Checks -------------------------------------------------------------------------------------------

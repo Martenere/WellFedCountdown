@@ -17,6 +17,7 @@ ignore:
   - AGENTS.md
   - CLAUDE.md
   - README.md
+  - screens
   - scripts
   - tests
   - stylua.toml
