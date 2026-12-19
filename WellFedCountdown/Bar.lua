@@ -363,8 +363,7 @@ function Bar:ApplyStyle(key)
 	self.crop = nil -- a style that crops an atlas for its fill sets it in Layout
 	self.fillPx = nil
 	S.Layout(self, parts.P)
-	self.phase, self.tenths = nil, nil -- paint the colours and text again
-	if self.frame:GetValue() then self:SetFill(self.frame:GetValue()) end
+	self.phase, self.tenths = nil, nil -- the next update paints the colours, text and fill again
 end
 
 -- Show the bar for a new countdown.

@@ -113,6 +113,18 @@ describe("the settings page", function()
 		end
 	end)
 
+	it("plays the preview in each newly picked style without an error, the first time too", function()
+		local row = FakeWoW.SettingsRow("style")
+		FakeWoW.OpenSettings()
+		FakeWoW.Advance(1)
+		for _, key in ipairs(ns.Bar.ORDER) do
+			row.setting:SetValue(key)
+			FakeWoW.Advance(1)
+		end
+		assert.same({}, FakeWoW.printed)
+		assert.is_true(bar:IsVisible())
+	end)
+
 	it("keeps a meal on the bar when the page closes", function()
 		FakeWoW.OpenSettings()
 		FakeWoW.Eat(FakeWoW.BUFF_FOOD)
