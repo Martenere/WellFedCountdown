@@ -41,9 +41,8 @@ zip_path="$out/$ADDON-$version.zip"
 rm -f "$zip_path"
 if command -v zip >/dev/null; then
 	(cd "$stage" && zip -qr "$zip_path" "$ADDON")
-else # Windows without zip
-	powershell.exe -NoProfile -Command \
-		"Compress-Archive -Path '$(cygpath -w "$stage/$ADDON")' -DestinationPath '$(cygpath -w "$zip_path")'"
+else # Windows without zip: its own tar (bsdtar) writes zips; PowerShell's writes backslashes
+	(cd "$stage" && "$SYSTEMROOT/System32/tar.exe" -a -c -f "$(cygpath -w "$zip_path")" "$ADDON")
 fi
 echo "packaged $zip_path"
 unzip -l "$zip_path" | tail -n 1

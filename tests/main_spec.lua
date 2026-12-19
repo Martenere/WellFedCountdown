@@ -210,6 +210,23 @@ describe("the bar in game", function()
 		assert.is_false(bar:IsShown())
 	end)
 
+	it("works without the self-test, as the release zip has it", function()
+		FakeWoW.Uninstall()
+		FakeWoW.Install()
+		ns = FakeWoW.LoadAddon(true)
+		bar = WellFedCountdownFrame
+		assert.is_nil(ns.SelfTest)
+		FakeWoW.Eat(FakeWoW.BUFF_FOOD)
+		FakeWoW.Advance(0.1)
+		assert.is_true(bar:IsShown())
+		FakeWoW.Advance(ns.Countdown.DEFAULT_SECONDS + ns.Countdown.LINGER)
+		assert.is_false(bar:IsShown())
+		FakeWoW.Slash("selftest")
+		FakeWoW.Slash("test")
+		FakeWoW.Advance(0.1)
+		assert.is_true(bar:IsShown())
+	end)
+
 	describe("cost", function()
 		-- Whether any frame of the addon gets the player's casts.
 		local function ListensToCasts()

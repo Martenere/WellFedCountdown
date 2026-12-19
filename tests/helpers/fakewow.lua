@@ -344,12 +344,14 @@ function FakeWoW.Advance(seconds)
 end
 
 -- Load the addon's TOC files in order, each with (addonName, ns), then log in. Saved variables set
--- before the call (WellFedCountdownDB) are what the last session kept.
-function FakeWoW.LoadAddon()
-	local ns = {}
+-- before the call (WellFedCountdownDB) are what the last session kept. release: load it as the
+-- release zip has it, without the TOC's @debug@ blocks (the self-test).
+function FakeWoW.LoadAddon(release)
+	local ns, debug = {}, false
 	for line in io.lines(FakeWoW.ROOT .. FakeWoW.NAME .. ".toc") do
 		line = line:gsub("%s+$", "")
-		if line ~= "" and not line:match("^#") then
+		if line == "#@debug@" then debug = true elseif line == "#@end-debug@" then debug = false end
+		if line ~= "" and not line:match("^#") and not (release and debug) then
 			assert(loadfile(FakeWoW.ROOT .. line:gsub("\\", "/")))(FakeWoW.NAME, ns)
 		end
 	end
