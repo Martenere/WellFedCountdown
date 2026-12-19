@@ -4,6 +4,8 @@ A tiny addon for the WoW Forever client. When you start eating buff food, a bar 
 seconds until you are Well Fed. Stand up too early and the bar goes away, so you know the buff
 did not come.
 
+![The bar counting down to Well Fed](screens/countdown.gif)
+
 ## How it works
 
 - The bar shows up only for food and drink that gives Well Fed.
