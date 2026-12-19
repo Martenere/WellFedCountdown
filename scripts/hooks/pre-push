@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Before pushing a version tag: check the release notes players will see (scripts/check_release_notes.sh).
+# Enable once per clone: git config core.hooksPath scripts/hooks
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+while read -r local_ref local_sha _remote_ref _remote_sha; do
+	[[ "$local_ref" == refs/tags/v* && "$local_sha" != 0000000000000000000000000000000000000000 ]] || continue
+	scripts/check_release_notes.sh "${local_ref#refs/tags/}" "$(git rev-parse "$local_sha^{commit}")"
+done

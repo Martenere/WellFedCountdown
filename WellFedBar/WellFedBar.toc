@@ -1,0 +1,18 @@
+## Interface: 16001
+## Title: WellFedBar
+## Notes: Counts down to Well Fed while you eat buff food.
+## Author: Marten Elfving
+## Version: @project-version@
+#@debug@
+## SavedVariables: WellFedBarDB, WellFedBarSelfTest
+#@end-debug@
+#@non-debug@
+# ## SavedVariables: WellFedBarDB
+#@end-non-debug@
+
+Countdown.lua
+Bar.lua
+#@debug@
+dev\SelfTest.lua
+#@end-debug@
+Main.lua

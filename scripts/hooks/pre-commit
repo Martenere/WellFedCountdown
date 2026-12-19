@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Run all tests on the staged content. Enable once per clone: git config core.hooksPath scripts/hooks
+set -euo pipefail
+
+# Test what is committed, not the working tree: unstaged fixes must not hide a broken commit.
+snapshot="$(mktemp -d)"
+trap 'rm -rf "$snapshot"' EXIT
+git checkout-index --all --prefix="$snapshot/"
+cp -R .tools "$snapshot/" 2>/dev/null || true # a local Lua (LUA in .env), not in git
+cp .env "$snapshot/" 2>/dev/null || true
+(cd "$snapshot" && scripts/test.sh)

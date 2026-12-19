@@ -1,0 +1,245 @@
+-- Self-test in the real client, for development (not in the release zip). "/wfb selftest" reloads
+-- (so the newest synced code runs), runs every check a moment after login, keeps the report and asks
+-- for a second reload: the client writes saved variables to disk only on a reload or logout, and
+-- allows ReloadUI only from a click. scripts/selftest.sh then reads the report.
+--
+-- WellFedBarSelfTest (saved variables): {
+--   pending = true while a run waits for its reload, run = finished runs, last = the newest report,
+--   errors = errors this session, eats = the last eating sessions (how long Well Fed really took),
+-- }
+local addonName, ns = ...
+
+local SelfTest = {}
+ns.SelfTest = SelfTest
+
+SelfTest.DELAY = 3 -- seconds after entering the world, so item and spell data have loaded
+SelfTest.MAX_ERRORS = 50
+SelfTest.MAX_EATS = 10
+SelfTest.MAX_DEPTH = 6
+
+-- Buff foods to read in the client's language: Spiced Wolf Meat, Roasted Boar Meat, Westfall Stew.
+SelfTest.FOODS = { 2680, 2681, 733 }
+
+SelfTest.checks = {} -- { name, run }, in run order
+
+local saved = {}
+local errors = {} -- errors before login wait here
+
+function SelfTest.Add(name, run)
+	SelfTest.checks[#SelfTest.checks + 1] = { name = name, run = run }
+end
+
+function SelfTest.LogError(err)
+	if #errors >= SelfTest.MAX_ERRORS then return end
+	errors[#errors + 1] = { message = tostring(err), stack = debugstack and debugstack(3) or nil }
+end
+
+-- PLAYER_LOGIN: returns the table to keep in WellFedBarSelfTest.
+function SelfTest.Init(db)
+	saved = db or {}
+	saved.errors = errors
+	saved.eats = saved.eats or {}
+	saved.casts = saved.casts or {}
+	saved.seen = nil -- an older log, no longer kept
+	return saved
+end
+
+function SelfTest.Request()
+	saved.pending = true
+	print(ns.TITLE .. ": reloading to run the self-test.")
+	ReloadUI()
+end
+
+-- Eating log --------------------------------------------------------------------------------------
+-- Called by Main.lua only around buff food, so the development build costs no more than the
+-- release when the player is not eating.
+--   casts: buff food casts, newest first: spell, text, seconds read.
+--   eats: buff food meals, newest first: gap (eating buff start - cast), wellFedAfter (seconds from
+--   the start until the client gave Well Fed), endedAfter and why (done, stopped).
+
+SelfTest.MAX_CASTS = 15
+local session
+
+function SelfTest.OnFoodCast(cast)
+	local ok, name = pcall(C_Spell.GetSpellName, cast.spellID)
+	local text = C_Spell.GetSpellDescription(cast.spellID)
+	table.insert(saved.casts, 1, { at = cast.at, spellID = cast.spellID, name = ok and name or nil,
+		description = text, seconds = cast.seconds })
+	saved.casts[SelfTest.MAX_CASTS + 1] = nil
+end
+
+function SelfTest.OnEatStart(cast, eating)
+	if session then SelfTest.OnEatEnd("replaced", eating.start) end
+	session = { start = eating.start, name = eating.name, spellID = cast.spellID, seconds = cast.seconds,
+		gap = eating.start - cast.at }
+	table.insert(saved.eats, 1, session)
+	saved.eats[SelfTest.MAX_EATS + 1] = nil
+end
+
+-- A buff change during a meal: note when Well Fed arrives.
+function SelfTest.OnBuffs(info)
+	if not session or session.wellFedAfter then return end
+	local wellFed = ns.WellFedName()
+	local added = info and not info.isFullUpdate and info.addedAuras
+	local buffs = added and {} or ns.PlayerBuffs()
+	for _, aura in ipairs(added or {}) do
+		buffs[#buffs + 1] = { name = aura.name, start = aura.duration > 0 and aura.expirationTime - aura.duration or nil }
+	end
+	for _, buff in ipairs(buffs) do
+		if buff.name == wellFed and buff.start and buff.start >= session.start - 0.5 then
+			session.wellFedAfter = buff.start - session.start
+		end
+	end
+end
+
+function SelfTest.OnEatEnd(reason, now)
+	if not session then return end
+	session.endedAfter, session.reason = now - session.start, reason
+	session = nil
+end
+
+-- Running ------------------------------------------------------------------------------------------
+
+-- A copy that the client can save: no functions, frames or secret values, no loops.
+local function Plain(value, depth)
+	if issecretvalue and issecretvalue(value) then return "<secret>" end
+	local kind = type(value)
+	if kind == "string" or kind == "number" or kind == "boolean" or kind == "nil" then return value end
+	if kind ~= "table" then return "<" .. kind .. ">" end
+	depth = depth or 1
+	if depth > SelfTest.MAX_DEPTH then return "<deep>" end
+	local copy = {}
+	for k, v in pairs(value) do
+		if type(k) == "string" or type(k) == "number" then copy[k] = Plain(v, depth + 1) end
+	end
+	return copy
+end
+
+function SelfTest.Run()
+	local results, failed, names = {}, 0, {}
+	for _, check in ipairs(SelfTest.checks) do
+		local t = { data = {}, problems = {} }
+		function t:Expect(ok, message)
+			if not ok then self.problems[#self.problems + 1] = tostring(message) end
+			return ok
+		end
+		local ok, err = xpcall(function() check.run(t) end, function(e) return debug.traceback(tostring(e), 2) end)
+		if not ok then t.problems[#t.problems + 1] = "error: " .. tostring(err) end
+		local passed = #t.problems == 0
+		if not passed then
+			failed = failed + 1
+			names[#names + 1] = check.name
+		end
+		results[#results + 1] = { name = check.name, ok = passed, problems = t.problems, data = Plain(t.data) }
+	end
+	local summary = (#results - failed) .. " passed, " .. failed .. " failed"
+	if failed > 0 then summary = summary .. ": " .. table.concat(names, ", ") end
+	local version, build, _, interface = GetBuildInfo()
+	saved.run = (saved.run or 0) + 1
+	saved.last = {
+		run = saved.run, date = date("%Y-%m-%d %H:%M:%S"), summary = summary, failed = failed, results = results,
+		client = { version = version, build = build, interface = interface },
+	}
+	local text = ns.TITLE .. " self-test " .. saved.run .. ": " .. summary .. "."
+	print(text .. " Reload to save it (/reload).")
+	StaticPopupDialogs.WELLFEDBAR_SAVE = {
+		text = "%s\n\nReload to save it?", button1 = "Reload", button2 = "Later",
+		OnAccept = function() ReloadUI() end,
+		timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+	}
+	StaticPopup_Show("WELLFEDBAR_SAVE", text)
+end
+
+-- PLAYER_ENTERING_WORLD: run a requested self-test. The request is cleared first, so a broken run
+-- never reloads again and again.
+function SelfTest.OnEnteringWorld()
+	if not saved.pending then return end
+	saved.pending = nil
+	for _, id in ipairs(SelfTest.FOODS) do
+		C_Item.RequestLoadItemDataByID(id)
+		local _, spellID = C_Item.GetItemSpell(id)
+		if spellID then C_Spell.RequestLoadSpellData(spellID) end
+	end
+	C_Timer.After(SelfTest.DELAY, function()
+		local ok, err = pcall(SelfTest.Run)
+		if not ok then SelfTest.LogError(err) end
+	end)
+end
+
+-- Checks -------------------------------------------------------------------------------------------
+
+SelfTest.Add("client", function(t)
+	local version, build, _, interface = GetBuildInfo()
+	local toc = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(addonName, "Interface")
+	t.data = { version = version, build = build, interface = interface, toc = toc, locale = GetLocale() }
+	if toc then t:Expect(tonumber(toc) == interface, "TOC Interface " .. toc .. " but the client is " .. tostring(interface)) end
+end)
+
+SelfTest.API = {
+	"C_UnitAuras.GetAuraDataByIndex", "C_Spell.GetSpellName", "C_Spell.GetSpellDescription",
+	"C_Spell.RequestLoadSpellData", "C_Item.GetItemSpell", "C_Item.RequestLoadItemDataByID", "C_Timer.After",
+	"GetTime", "IsShiftKeyDown", "ReloadUI",
+}
+
+SelfTest.Add("api", function(t)
+	for _, path in ipairs(SelfTest.API) do
+		local value = _G
+		for part in path:gmatch("[^.]+") do value = type(value) == "table" and value[part] or nil end
+		t:Expect(value ~= nil, "missing " .. path)
+	end
+end)
+
+-- The client's name for Well Fed, and that it finds the time in real buff-food texts.
+SelfTest.Add("foods", function(t)
+	local wellFed = ns.WellFedName()
+	t.data = { wellFed = wellFed, foods = {} }
+	t:Expect(wellFed ~= nil, "no name for spell " .. ns.WELL_FED_SPELL)
+	for _, id in ipairs(SelfTest.FOODS) do
+		local _, spellID = C_Item.GetItemSpell(id)
+		local text = spellID and C_Spell.GetSpellDescription(spellID)
+		local seconds = ns.Countdown.Seconds(text, wellFed)
+		t.data.foods[#t.data.foods + 1] = { itemID = id, spellID = spellID, text = text, seconds = seconds }
+		if text and text ~= "" then
+			t:Expect(seconds ~= nil, id .. ": no Well Fed time found in \"" .. text .. "\"")
+		end
+	end
+end)
+
+-- The player's buffs right now, and what the addon is doing (eat buff food during the run to see it).
+SelfTest.Add("buffs", function(t)
+	t.data = { buffs = ns.PlayerBuffs(), status = ns.Status() }
+end)
+
+-- Past eating sessions: seconds is what the bar counted, wellFedAfter what the client took.
+SelfTest.Add("eats", function(t)
+	t.data = saved.eats
+	for _, eat in ipairs(saved.eats or {}) do
+		if eat.wellFedAfter and eat.seconds then
+			t:Expect(math.abs(eat.wellFedAfter - eat.seconds) < 1,
+				tostring(eat.name) .. ": Well Fed after " .. eat.wellFedAfter .. " s, the bar counted " .. eat.seconds)
+		end
+	end
+end)
+
+SelfTest.Add("bar", function(t)
+	local frame = WellFedBarFrame
+	t:Expect(frame ~= nil, "no bar frame")
+	if not frame then return end
+	local left, top = frame:GetLeft(), frame:GetTop()
+	t.data = { left = left, top = top, width = frame:GetWidth(), height = frame:GetHeight() }
+	if left and top then
+		local inside = left >= 0 and top <= UIParent:GetHeight() and left + frame:GetWidth() <= UIParent:GetWidth()
+			and top - frame:GetHeight() >= 0
+		t:Expect(inside, "the bar is partly off screen")
+	end
+end)
+
+SelfTest.Add("errors", function(t)
+	t.data = { count = #errors }
+	for _, e in ipairs(errors) do t:Expect(false, e.message) end
+end)
+
+-- The newest buff food casts (see OnFoodCast), also from before the reload that started this run.
+SelfTest.Add("casts", function(t)
+	t.data = saved.casts or {}
+end)

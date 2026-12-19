@@ -1,0 +1,37 @@
+# On a version tag (v0.2.0): run the tests, then the BigWigs packager builds the zip (see .pkgmeta),
+# uploads it to CurseForge once the TOC has X-Curse-Project-ID (token in the CF_API_TOKEN secret), and publishes a
+# GitHub release with it. A tag with "beta" or "alpha" in it (v0.3.0-beta) makes that release type.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the packager builds the changelog from the history
+
+      - name: Install Lua 5.1
+        run: sudo apt-get update && sudo apt-get install -y lua5.1
+
+      - name: Test
+        run: scripts/test.sh
+
+      - name: Check the release notes # stops the release unless CHANGELOG.md was written for it
+        run: scripts/check_release_notes.sh "$GITHUB_REF_NAME"
+
+      - name: Package and upload
+        uses: BigWigsMods/packager@v2
+        with:
+          # File name and CurseForge label "WellFedBar-v0.2.0" (the default adds "-forever").
+          args: '-n {package-name}-{project-version}:{package-name}-{project-version}'
