@@ -1,6 +1,6 @@
 -- Drawing helpers: a rounded rectangle that can be see-through, and a bar down its left edge. No
 -- colours of their own.
-local _, ns = ...
+local addon, ns = ...
 
 local Chrome = {}
 ns.Chrome = Chrome
@@ -8,7 +8,9 @@ ns.Chrome = Chrome
 -- Rounded rectangle that can be see-through: three bands (middle, top and bottom between the
 -- corners) and four corners cut from a smooth circle, none overlapping. Colour it with
 -- Chrome.SetFade. Cover only part of the width with Chrome.SetSpan.
-local CIRCLE = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+-- Our own circle (scripts/make_circle.lua): its edge is anti-aliased in the image, so it stays smooth
+-- at the few pixels a corner or dot takes, where the game's circle art turns to stairs.
+local CIRCLE = "Interface\\AddOns\\" .. addon .. "\\media\\circle"
 -- Corner pieces: anchor point and the quarter of the circle it shows (texture coordinates).
 local CORNERS = {
 	{ point = "TOPLEFT", side = "left", coords = { 0, 0.5, 0, 0.5 } },
@@ -20,7 +22,7 @@ local CORNERS = {
 function Chrome.SoftRect(frame, radius, sublevel)
 	local rects = { radius = radius, corners = {} }
 	for i = 1, 3 + #CORNERS do
-		rects[i] = frame:CreateTexture(nil, "BACKGROUND", nil, sublevel)
+		rects[i] = Chrome.Smooth(frame:CreateTexture(nil, "BACKGROUND", nil, sublevel))
 	end
 	for i = 1, 3 do rects[i]:SetColorTexture(1, 1, 1, 1) end
 	for i, corner in ipairs(CORNERS) do
@@ -45,7 +47,7 @@ local function PlaceCorner(t, r, inset)
 	t:ClearAllPoints()
 	t:SetPoint(c.point, c.side == "left" and inset or -inset, 0)
 	if inset < r then
-		if t.round ~= true then t:SetTexture(CIRCLE) end
+		if t.round ~= true then Chrome.Circle(t) end
 		t.round = true
 		t:SetSize(r - inset, r)
 		t:SetTexCoord(CornerCoords(c, (r - inset) / r))
@@ -80,15 +82,15 @@ end
 -- A bar `width` px wide down the left edge, full height: the left `width` px of a SoftRect with
 -- this `radius`, so it follows its round corners exactly. Colour it with Chrome.SetTint.
 function Chrome.LeftBar(frame, radius, width, layer, sublevel)
-	local middle = frame:CreateTexture(nil, layer, nil, sublevel)
+	local middle = Chrome.Smooth(frame:CreateTexture(nil, layer, nil, sublevel))
 	middle:SetColorTexture(1, 1, 1, 1)
 	middle:SetPoint("TOPLEFT", 0, -radius)
 	middle:SetPoint("BOTTOMLEFT", 0, radius)
 	middle:SetWidth(width)
 	local bar = { middle }
 	for _, corner in ipairs({ CORNERS[1], CORNERS[3] }) do
-		local t = frame:CreateTexture(nil, layer, nil, sublevel)
-		t:SetTexture(CIRCLE)
+		local t = Chrome.Smooth(frame:CreateTexture(nil, layer, nil, sublevel))
+		Chrome.Circle(t)
 		local l, _, top, bottom = unpack(corner.coords)
 		t:SetTexCoord(l, l + 0.5 * width / radius, top, bottom) -- the outer `width` px of the quarter
 		t:SetSize(width, radius)
@@ -120,3 +122,25 @@ function Chrome.SetFade(rects, color, left, right)
 	end
 end
 
+
+-- Show or hide every piece of a SoftRect.
+function Chrome.SetShown(rects, shown)
+	for _, t in ipairs(rects) do t:SetShown(shown) end
+end
+
+-- Draw `t` without snapping it to the screen's pixel grid: the client snaps by default, which turns
+-- a circle drawn a few pixels wide into stairs. Every piece of one shape gets it, so they still meet.
+function Chrome.Smooth(t)
+	if t.SetSnapToPixelGrid then
+		t:SetSnapToPixelGrid(false)
+		t:SetTexelSnappingBias(0)
+	end
+	return t
+end
+
+-- Show the circle on `t`.
+Chrome.CIRCLE = CIRCLE
+function Chrome.Circle(t)
+	t:SetTexture(CIRCLE)
+	return t
+end

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Read the addon's self-test report from the game's saved variables (see WellFedBar/dev/SelfTest.lua).
-# In game, "/wfb selftest" reloads, runs the checks and reloads again, which writes the report to disk.
+# Read the addon's self-test report from the game's saved variables (see WellFedCountdown/dev/SelfTest.lua).
+# In game, "/wfc selftest" reloads, runs the checks and reloads again, which writes the report to disk.
 #
 # Usage: scripts/selftest.sh                   # the newest report
 #        scripts/selftest.sh --wait [seconds]  # wait for a newer report (default 600 s), then print it
 #        scripts/selftest.sh --check NAME      # one check's data in full
 #        scripts/selftest.sh --full            # every check's data
 #        scripts/selftest.sh --path            # the saved variables file
-# With "/wfb selftest shots" the report ends with the screenshot files, newest last.
+# With "/wfc selftest shots" the report ends with the screenshot files, newest last.
 # Exit code: 0 all checks passed, 1 a check failed, 2 no report or timed out.
 # Needs WOW_DIR (and Lua 5.1, see LUA) in .env; WOW_ACCOUNT picks the account folder.
 set -euo pipefail
@@ -15,13 +15,13 @@ set -euo pipefail
 require_wow
 REPORT="$ROOT/scripts/selftest_report.lua"
 
-# The newest WellFedBar.lua in the account folders (or in WOW_ACCOUNT's).
+# The newest WellFedCountdown.lua in the account folders (or in WOW_ACCOUNT's).
 saved_file() {
 	local accounts="$FOREVER/WTF/Account"
 	if [[ -n "${WOW_ACCOUNT:-}" ]]; then
-		echo "$accounts/$WOW_ACCOUNT/SavedVariables/WellFedBar.lua"
+		echo "$accounts/$WOW_ACCOUNT/SavedVariables/WellFedCountdown.lua"
 	else
-		ls -t "$accounts"/*/SavedVariables/WellFedBar.lua 2>/dev/null | head -n 1 || true
+		ls -t "$accounts"/*/SavedVariables/WellFedCountdown.lua 2>/dev/null | head -n 1 || true
 	fi
 }
 
@@ -40,7 +40,7 @@ case "${1:-}" in
 --wait)
 	timeout="${2:-600}"
 	before="$(run_id)"
-	echo "Waiting up to ${timeout}s for self-test run $((before + 1)). In game, type: /wfb selftest (or /wfb selftest shots)"
+	echo "Waiting up to ${timeout}s for self-test run $((before + 1)). In game, type: /wfc selftest (or /wfc selftest shots)"
 	end=$((SECONDS + timeout))
 	until (($(run_id) > before)); do
 		((SECONDS < end)) || {
@@ -60,7 +60,7 @@ esac
 
 file="$(saved_file)"
 if [[ -z "$file" || ! -f "$file" ]]; then
-	echo "No saved variables yet. Run scripts/sync.sh, start the game (a new addon needs a restart), log in, then type /wfb selftest."
+	echo "No saved variables yet. Run scripts/sync.sh, start the game (a new addon needs a restart), log in, then type /wfc selftest."
 	exit 2
 fi
 

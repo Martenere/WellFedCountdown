@@ -1,16 +1,16 @@
 # AGENTS.md
 
 WoW addon for the WoW Forever client: a bar that counts down to Well Fed while the player eats buff
-food. The addon lives in `WellFedBar/`; the repo root is tooling only. Keep it small: add a file or
-a setting only when a player would miss it.
+food. The addon lives in `WellFedCountdown/`; the repo root is tooling only. Keep it small: add a
+file or a setting only when a player would miss it.
 
 - Files: `Countdown.lua` is pure Lua (no WoW API), `Chrome.lua` and `Bar.lua` draw, `Options.lua` is
-  the settings page, `Main.lua` wires WoW and `/wfb`, `dev/` holds the in-game self-test
+  the settings page, `Main.lua` wires WoW and `/wfc`, `dev/` holds the in-game self-test
   (development only, not in the release zip).
 - Run `scripts/test.sh` before you commit. Do not change existing tests unless the user asks.
-- After changing `WellFedBar/`, run `scripts/sync.sh` so the user can test it in game.
+- After changing `WellFedCountdown/`, run `scripts/sync.sh` so the user can test it in game.
 - To see a change in the real client, use the self-test loop (`.claude/skills/wow-selftest/SKILL.md`):
-  the user types `/wfb selftest` and you read the report with `scripts/selftest.sh`. Don't ask the
+  the user types `/wfc selftest` and you read the report with `scripts/selftest.sh`. Don't ask the
   user to copy output back.
 - Machine paths live in `.env` (see `.env.example`), never in scripts.
 - README.md and CHANGELOG.md are for players: only what they notice, plain and short.
@@ -27,7 +27,7 @@ every implementation change needs test changes, a failing test says nothing, and
 existing tests" has no use.
 
 - Test through the public entry points: `Countdown.*` for the logic, and the whole addon through
-  the fake client (`tests/helpers/fakewow.lua`: eat, let time pass, open settings, type `/wfb`).
+  the fake client (`tests/helpers/fakewow.lua`: eat, let time pass, open settings, type `/wfc`).
 - Do not repeat values from the code (pixels, colours, durations, labels). Take them from the code
   (`Countdown.LINGER`, `Options.DEFAULTS`) or the input, or assert a relation.
 - Check only the fields the test is about. When a style or setting is added, existing tests must

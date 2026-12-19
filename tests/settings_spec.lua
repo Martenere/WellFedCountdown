@@ -6,7 +6,7 @@ describe("the settings page", function()
 	before_each(function()
 		FakeWoW.Install()
 		ns = FakeWoW.LoadAddon()
-		bar = WellFedBarFrame
+		bar = WellFedCountdownFrame
 	end)
 
 	after_each(function()
@@ -21,7 +21,7 @@ describe("the settings page", function()
 			table.concat(bar.color or {}, ",") }, "|")
 	end
 
-	it("is registered in the game's AddOns settings, and /wfb opens it", function()
+	it("is registered in the game's AddOns settings, and /wfc opens it", function()
 		assert.equals(ns.TITLE, FakeWoW.pages[1].name)
 		FakeWoW.Slash("")
 		assert.is_true(SettingsPanel:IsShown())
@@ -35,7 +35,7 @@ describe("the settings page", function()
 		for _, key in ipairs(ns.Bar.ORDER) do
 			assert(offered[key], "style not offered: " .. key)
 			row.setting:SetValue(key)
-			assert.equals(key, WellFedBarDB.style)
+			assert.equals(key, WellFedCountdownDB.style)
 		end
 	end)
 
@@ -43,7 +43,7 @@ describe("the settings page", function()
 		FakeWoW.OpenSettings()
 		FakeWoW.Advance(0.1)
 		assert.is_true(bar:IsShown())
-		FakeWoW.Advance(ns.Countdown.DEFAULT_SECONDS + ns.Countdown.LINGER + 1)
+		FakeWoW.Advance(ns.TEST_SECONDS + ns.Countdown.LINGER + 1)
 		assert.is_true(bar:IsShown())
 
 		FakeWoW.CloseSettings()
@@ -64,6 +64,7 @@ describe("the settings page", function()
 	it("draws the preview over the settings window even when it is clicked, and goes back after", function()
 		local strata, level = bar:GetFrameStrata(), bar:GetFrameLevel()
 		FakeWoW.OpenSettings()
+		FakeWoW.Advance(0.1)
 		SettingsPanel:SetFrameLevel(SettingsPanel:GetFrameLevel() + 500) -- a click raises the window
 		assert.truthy(Rank(bar) > Rank(SettingsPanel))
 		FakeWoW.CloseSettings()
@@ -91,10 +92,10 @@ describe("the settings page", function()
 		FakeWoW.OpenSettings(FakeWoW.OTHER_PAGE)
 		FakeWoW.Advance(0.1)
 		assert.is_false(bar:IsShown())
-		SettingsPanel:SelectCategory(FakeWoW.pages[1])
+		FakeWoW.OpenSettings()
 		FakeWoW.Advance(0.1)
 		assert.is_true(bar:IsShown())
-		SettingsPanel:SelectCategory(FakeWoW.OTHER_PAGE)
+		FakeWoW.OpenSettings(FakeWoW.OTHER_PAGE)
 		FakeWoW.Advance(0.1)
 		assert.is_false(bar:IsShown())
 	end)
@@ -151,25 +152,28 @@ describe("the settings page", function()
 		assert.same(home, { bar:GetPoint() })
 	end)
 
-	it("/wfb selftest shots photographs the bar in each style, then puts the player's style back", function()
-		WellFedBarDB.style = ns.Bar.ORDER[#ns.Bar.ORDER]
+	it("/wfc selftest shots photographs the bar in each style and the settings page, then puts all back", function()
+		WellFedCountdownDB.style = ns.Bar.ORDER[#ns.Bar.ORDER]
 		FakeWoW.Slash("selftest shots")
-		local saved = WellFedBarSelfTest
+		local saved = WellFedCountdownSelfTest
 		FakeWoW.Uninstall()
 		FakeWoW.Install()
-		WellFedBarSelfTest, WellFedBarDB = saved, { style = ns.Bar.ORDER[#ns.Bar.ORDER] }
+		WellFedCountdownSelfTest, WellFedCountdownDB = saved, { style = ns.Bar.ORDER[#ns.Bar.ORDER] }
 		FakeWoW.LoadAddon()
 		for _ = 1, 40 do FakeWoW.Advance(0.5) end
-		assert.same(ns.Bar.ORDER, FakeWoW.screenshots)
-		assert.equals(ns.Bar.ORDER[#ns.Bar.ORDER], WellFedBarDB.style)
-		assert.equals(#ns.Bar.ORDER, #WellFedBarSelfTest.last.shots)
+		local last = ns.Bar.ORDER[#ns.Bar.ORDER]
+		local expected = { last, unpack(ns.Bar.ORDER) } -- first the settings page, in the player's style
+		assert.same(expected, FakeWoW.screenshots)
+		assert.equals(#expected, #WellFedCountdownSelfTest.last.shots)
+		assert.equals(last, WellFedCountdownDB.style)
+		assert.is_false(SettingsPanel:IsShown())
 	end)
 
 	it("starts with the default style when the saved one no longer exists", function()
 		FakeWoW.Uninstall()
 		FakeWoW.Install()
-		WellFedBarDB = { style = "gone" }
+		WellFedCountdownDB = { style = "gone" }
 		FakeWoW.LoadAddon()
-		assert.equals(ns.Options.DEFAULTS.style, WellFedBarDB.style)
+		assert.equals(ns.Options.DEFAULTS.style, WellFedCountdownDB.style)
 	end)
 end)

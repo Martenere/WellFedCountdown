@@ -1,7 +1,7 @@
-# BigWigs packager (.github/workflows/release.yml). The addon lives in WellFedBar/, so it is moved to
+# BigWigs packager (.github/workflows/release.yml). The addon lives in WellFedCountdown/, so it is moved to
 # the top of the package, and everything else at the repo root is ignored. Release builds also
 # comment out the @debug@ blocks (the self-test in the TOC).
-package-as: WellFedBar
+package-as: WellFedCountdown
 
 # The release notes players see (CurseForge and GitHub): CHANGELOG.md, written by hand for each
 # release, not the commit messages.
@@ -10,10 +10,10 @@ manual-changelog:
   markup-type: markdown
 
 move-folders:
-  WellFedBar/WellFedBar: WellFedBar
+  WellFedCountdown/WellFedCountdown: WellFedCountdown
 
 ignore:
-  - WellFedBar/dev
+  - WellFedCountdown/dev
   - AGENTS.md
   - CLAUDE.md
   - README.md

@@ -1,12 +1,13 @@
--- WoW wiring: events, the eating countdown and /wfb.
+-- WoW wiring: events, the eating countdown and /wfc.
 -- dev/SelfTest.lua (ns.SelfTest) is not in the release zip: everything here works without it.
 local _, ns = ...
 
 local Countdown = ns.Countdown
 
-ns.TITLE = "WellFedBar"
+ns.TITLE = "WellFedCountdown"
 ns.WELL_FED_SPELL = 19705 -- a Well Fed buff: its name is the client's word for Well Fed
 ns.TEST_ICON = "Interface\\Icons\\INV_Misc_Fork&Knife"
+ns.TEST_SECONDS = 5 -- the countdown of /wfc test and the settings preview
 
 local function Report(err)
 	print("|cffff5555" .. ns.TITLE .. " error:|r " .. tostring(err))
@@ -88,7 +89,7 @@ local function Begin(countdown)
 end
 
 local function BeginPreview()
-	Begin({ start = GetTime(), seconds = Countdown.DEFAULT_SECONDS, icon = ns.TEST_ICON, test = true, loop = true })
+	Begin({ start = GetTime(), seconds = ns.TEST_SECONDS, icon = ns.TEST_ICON, test = true, loop = true })
 end
 
 local function Stop(reason)
@@ -139,7 +140,7 @@ local function OnFoodCast(at, seconds, spellID)
 	C_Timer.After(Countdown.MATCH, function()
 		if pending ~= cast then return end
 		pending = nil
-		if not eating or eating.test then WatchBuffs(false) end -- the preview and /wfb test need no buffs
+		if not eating or eating.test then WatchBuffs(false) end -- the preview and /wfc test need no buffs
 	end)
 end
 
@@ -210,12 +211,12 @@ local handlers = {}
 
 function handlers.PLAYER_LOGIN()
 	events:UnregisterEvent("PLAYER_LOGIN")
-	WellFedBarDB = ns.Options.Init(WellFedBarDB)
-	bar = ns.Bar.New(WellFedBarDB, Guarded(Tick, function() Stop("error") end))
+	WellFedCountdownDB = ns.Options.Init(WellFedCountdownDB)
+	bar = ns.Bar.New(WellFedCountdownDB, Guarded(Tick, function() Stop("error") end))
 	ns.bar = bar
-	ns.Options.Register(WellFedBarDB, Guarded(Preview), Guarded(function() bar:ResetPosition() end))
+	ns.Options.Register(WellFedCountdownDB, Guarded(Preview), Guarded(function() bar:ResetPosition() end))
 	if ns.SelfTest then
-		WellFedBarSelfTest = ns.SelfTest.Init(WellFedBarSelfTest)
+		WellFedCountdownSelfTest = ns.SelfTest.Init(WellFedCountdownSelfTest)
 		Register("PLAYER_ENTERING_WORLD")
 	end
 	Register("UNIT_SPELLCAST_SUCCEEDED", "player")
@@ -271,14 +272,14 @@ function ns.Status()
 	return { pending = pending, eating = eating, watching = watching }
 end
 
--- /wfb test: the bar for one countdown, to see it and place it.
+-- /wfc test: the bar for one countdown, to see it and place it.
 function ns.TestBar()
 	ns.WellFedName()
-	Begin({ start = GetTime(), seconds = Countdown.DEFAULT_SECONDS, icon = ns.TEST_ICON, test = true })
+	Begin({ start = GetTime(), seconds = ns.TEST_SECONDS, icon = ns.TEST_ICON, test = true })
 end
 
-SLASH_WELLFEDBAR1 = "/wfb"
-SlashCmdList.WELLFEDBAR = Guarded(function(msg)
+SLASH_WELLFEDCOUNTDOWN1 = "/wfc"
+SlashCmdList.WELLFEDCOUNTDOWN = Guarded(function(msg)
 	msg = (msg or ""):lower():match("^%s*(.-)%s*$")
 	if msg == "test" and bar then
 		ns.TestBar()
@@ -289,7 +290,7 @@ SlashCmdList.WELLFEDBAR = Guarded(function(msg)
 	elseif msg == "" and ns.Options.category then
 		ns.Options.Open()
 	else
-		print(ns.TITLE .. ": counts down to Well Fed while you eat buff food. /wfb opens the settings (style,"
-			.. " position). Shift-drag the bar to move it. /wfb test shows the bar, /wfb reset puts it back in place.")
+		print(ns.TITLE .. ": counts down to Well Fed while you eat buff food. /wfc opens the settings (style,"
+			.. " position). Shift-drag the bar to move it. /wfc test shows the bar, /wfc reset puts it back in place.")
 	end
 end)

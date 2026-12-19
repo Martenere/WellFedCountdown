@@ -15,8 +15,8 @@
 -- FakeWoW.Drag(frame, dx, dy, shift)
 local FakeWoW = {}
 
-FakeWoW.ROOT = "WellFedBar/"
-FakeWoW.NAME = "WellFedBar"
+FakeWoW.ROOT = "WellFedCountdown/"
+FakeWoW.NAME = "WellFedCountdown"
 
 -- As the Forever client has them (self-test report): every food gives the same plain eating buff;
 -- only the food's own spell says it makes you Well Fed.
@@ -59,26 +59,44 @@ local FrameMeta = {
 	end,
 }
 
-local function NewFrame(name)
-	local frame = setmetatable({ name = name, shown = true, scripts = {}, events = {}, points = {} }, FrameMeta)
+local function NewFrame(name, parent)
+	local frame = setmetatable({ name = name, parent = parent, shown = true, scripts = {}, events = {}, points = {} },
+		FrameMeta)
 	table.insert(FakeWoW.frames, frame)
 	if name then _G[name] = frame end
 	return frame
 end
 
+-- Like the client: a frame is visible when it and all its parents are shown; only a visible frame
+-- runs OnUpdate, and showing or hiding a parent fires OnShow or OnHide on its visible children.
+function Frame:IsVisible()
+	return self.shown and (self.parent == nil or self.parent:IsVisible())
+end
 local function RunHooks(frame, script)
+	if frame.scripts[script] then frame.scripts[script](frame) end
 	for _, fn in ipairs(frame.hooks and frame.hooks[script] or {}) do fn(frame) end
 end
-function Frame:Show()
-	if self.shown then return end
-	self.shown = true
-	RunHooks(self, "OnShow")
+local function Descends(frame, ancestor)
+	local parent = frame.parent
+	while parent do
+		if parent == ancestor then return true end
+		parent = parent.parent
+	end
 end
-function Frame:Hide()
-	if not self.shown then return end
-	self.shown = false
-	RunHooks(self, "OnHide")
+local function Toggle(self, shown, script)
+	if self.shown == shown then return end
+	local before = {}
+	for _, frame in ipairs(FakeWoW.frames) do
+		if Descends(frame, self) then before[frame] = frame:IsVisible() end
+	end
+	self.shown = shown
+	if self.parent == nil or self.parent:IsVisible() then RunHooks(self, script) end
+	for frame, was in pairs(before) do
+		if frame:IsVisible() ~= was then RunHooks(frame, script) end
+	end
 end
+function Frame:Show() Toggle(self, true, "OnShow") end
+function Frame:Hide() Toggle(self, false, "OnHide") end
 function Frame:SetShown(shown) if shown then self:Show() else self:Hide() end end
 function Frame:HookScript(script, fn)
 	self.hooks = self.hooks or {}
@@ -135,8 +153,8 @@ function Frame:GetHeight() return self.height or 18 end
 
 local GLOBALS = { "CreateFrame", "UIParent", "GetTime", "C_UnitAuras", "C_Spell", "C_Item", "C_Timer", "C_AddOns", "C_Texture",
 	"IsShiftKeyDown", "SlashCmdList", "print", "ReloadUI", "GetBuildInfo", "GetLocale", "StaticPopupDialogs",
-	"StaticPopup_Show", "date", "time", "Screenshot", "Settings", "SettingsPanel", "hooksecurefunc", "CreateSettingsButtonInitializer",
-	"CreateSettingsListSectionHeaderInitializer", "WellFedBarDB", "WellFedBarSelfTest", "WellFedBarFrame", "SLASH_WELLFEDBAR1" }
+	"StaticPopup_Show", "date", "time", "Screenshot", "HideUIPanel", "Settings", "SettingsPanel", "hooksecurefunc", "CreateSettingsButtonInitializer",
+	"CreateSettingsListSectionHeaderInitializer", "WellFedCountdownDB", "WellFedCountdownSelfTest", "WellFedCountdownFrame", "SLASH_WELLFEDCOUNTDOWN1" }
 
 function FakeWoW.Install()
 	FakeWoW.saved = {}
@@ -147,7 +165,7 @@ function FakeWoW.Install()
 	FakeWoW.auraReads, FakeWoW.textReads = 0, 0 -- how often the addon read buffs and spell texts
 	FakeWoW.notLoaded = {} -- spell IDs the client has no data for yet: no name, no text, loading fails
 
-	CreateFrame = function(_, name) return NewFrame(name) end
+	CreateFrame = function(_, name, parent) return NewFrame(name, parent) end
 	CreateColor = function(r, g, b, a) return { r = r, g = g, b = b, a = a, SetRGBA = function() end } end
 	UIParent = NewFrame("UIParent")
 	UIParent.width, UIParent.height = 1920, 1080
@@ -162,7 +180,8 @@ function FakeWoW.Install()
 	StaticPopup_Show = function() end
 	date, time = os.date, os.time
 	FakeWoW.screenshots = {} -- the style of the bar at each Screenshot()
-	Screenshot = function() table.insert(FakeWoW.screenshots, WellFedBarDB and WellFedBarDB.style or "?") end
+	Screenshot = function() table.insert(FakeWoW.screenshots, WellFedCountdownDB and WellFedCountdownDB.style or "?") end
+	HideUIPanel = function(frame) frame:Hide() end
 
 	C_UnitAuras = {
 		GetAuraDataByIndex = function(unit, index)
@@ -250,10 +269,12 @@ function FakeWoW.InstallSettings()
 	function SettingsPanel:GetCurrentCategory() return self.current end
 end
 
--- Open the settings window at `page` (default: the addon's page).
+-- Open the settings window at `page` (default: the addon's page), or go to `page` while it is open.
+-- Like the client, the window picks the page without calling SettingsPanel:SelectCategory, so a
+-- hook on that method sees nothing.
 function FakeWoW.OpenSettings(page)
 	SettingsPanel:Show()
-	SettingsPanel:SelectCategory(page or FakeWoW.pages[1])
+	SettingsPanel.current = page or FakeWoW.pages[1]
 end
 
 function FakeWoW.CloseSettings()
@@ -301,7 +322,7 @@ end
 function FakeWoW.Running()
 	local running = {}
 	for _, frame in ipairs(FakeWoW.frames) do
-		if frame.shown and frame.scripts.OnUpdate then running[#running + 1] = frame end
+		if frame:IsVisible() and frame.scripts.OnUpdate then running[#running + 1] = frame end
 	end
 	return running
 end
@@ -316,12 +337,12 @@ function FakeWoW.Advance(seconds)
 		end
 	end
 	for _, frame in ipairs(FakeWoW.frames) do
-		if frame.shown and frame.scripts.OnUpdate then frame.scripts.OnUpdate(frame, seconds) end
+		if frame:IsVisible() and frame.scripts.OnUpdate then frame.scripts.OnUpdate(frame, seconds) end
 	end
 end
 
 -- Load the addon's TOC files in order, each with (addonName, ns), then log in. Saved variables set
--- before the call (WellFedBarDB) are what the last session kept.
+-- before the call (WellFedCountdownDB) are what the last session kept.
 function FakeWoW.LoadAddon()
 	local ns = {}
 	for line in io.lines(FakeWoW.ROOT .. FakeWoW.NAME .. ".toc") do
@@ -392,7 +413,7 @@ end
 -- Input --------------------------------------------------------------------------------------------
 
 function FakeWoW.Slash(text)
-	SlashCmdList.WELLFEDBAR(text)
+	SlashCmdList.WELLFEDCOUNTDOWN(text)
 end
 
 function FakeWoW.Drag(frame, dx, dy, shift)

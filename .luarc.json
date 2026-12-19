@@ -2,5 +2,5 @@
   "$schema": "https://raw.githubusercontent.com/LuaLS/vscode-lua/master/setting/schema.json",
   "runtime.version": "Lua 5.1",
   "workspace.checkThirdParty": false,
-  "diagnostics.globals": ["WellFedBarDB", "WellFedBarSelfTest", "WellFedBarFrame", "SLASH_WELLFEDBAR1"]
+  "diagnostics.globals": ["WellFedCountdownDB", "WellFedCountdownSelfTest", "WellFedCountdownFrame", "SLASH_WELLFEDCOUNTDOWN1"]
 }

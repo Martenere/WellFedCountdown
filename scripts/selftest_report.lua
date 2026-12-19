@@ -1,5 +1,5 @@
--- Print the self-test report from the addon's saved variables file (see WellFedBar/dev/SelfTest.lua).
--- Usage: lua5.1 scripts/selftest_report.lua <SavedVariables/WellFedBar.lua> [mode]
+-- Print the self-test report from the addon's saved variables file (see WellFedCountdown/dev/SelfTest.lua).
+-- Usage: lua5.1 scripts/selftest_report.lua <SavedVariables/WellFedCountdown.lua> [mode]
 --   (no mode)    the summary: every check, the problems, and short data
 --   full         every check with all its data
 --   check NAME   one check's data in full
@@ -14,7 +14,7 @@ local env = {}
 local chunk = assert(loadfile(file))
 setfenv(chunk, env)
 assert(pcall(chunk))
-local saved = env.WellFedBarSelfTest or {}
+local saved = env.WellFedCountdownSelfTest or {}
 local last = saved.last
 
 if mode == "run" then
@@ -78,7 +78,7 @@ local function Print(prefix, v, indent)
 end
 
 if not last then
-	print("No self-test report yet. In game, type: /wfb selftest")
+	print("No self-test report yet. In game, type: /wfc selftest")
 	os.exit(2)
 end
 
@@ -115,6 +115,8 @@ end
 if last.shots then
 	print("")
 	if last.shots.skipped then print("Screenshots skipped: " .. last.shots.skipped) end
-	for i, shot in ipairs(last.shots) do print("Screenshot " .. i .. ": " .. shot.style) end
+	for i, shot in ipairs(last.shots) do
+		print("Screenshot " .. i .. ": " .. shot.style .. (shot.note and (" (" .. shot.note .. ")") or ""))
+	end
 end
 os.exit(last.failed == 0 and 0 or 1)

@@ -1,4 +1,4 @@
--- Options > AddOns > WellFedBar: the style, and the bar's position. While this page is open, the
+-- Options > AddOns > WellFedCountdown: the style, and the bar's position. While this page is open, the
 -- bar plays a preview countdown in a loop, over the settings window.
 local _, ns = ...
 
@@ -36,7 +36,7 @@ function Options.Register(db, preview, resetPosition)
 		layout:AddInitializer(CreateSettingsListSectionHeaderInitializer("Look",
 			"The bar plays a preview while this page is open."))
 	end
-	local setting = Settings.RegisterAddOnSetting(category, "WellFedBar_Style", "style", db,
+	local setting = Settings.RegisterAddOnSetting(category, "WellFedCountdown_Style", "style", db,
 		Settings.VarType.String, "Style", Options.DEFAULTS.style)
 	local function Styles()
 		local container = Settings.CreateControlTextContainer()
@@ -46,15 +46,20 @@ function Options.Register(db, preview, resetPosition)
 		end
 		return container:GetData()
 	end
-	Settings.CreateDropdown(category, setting, Styles,
-		"Blizzlike: like the game's casting bar.\n\nNeutral: dark brown with Blizzard gold.\n\nHypermodern: a slim cyan line with a round icon.\n\nThe bar shows the style while this page is open.")
+	local help = {}
+	for _, key in ipairs(ns.Bar.ORDER) do
+		help[#help + 1] = ns.Bar.STYLES[key].label .. ": " .. ns.Bar.STYLES[key].tooltip
+	end
+	help[#help + 1] = "The bar shows the style while this page is open."
+	Settings.CreateDropdown(category, setting, Styles, table.concat(help, "\n\n"))
 	if CreateSettingsButtonInitializer then
 		layout:AddInitializer(CreateSettingsButtonInitializer("Position", "Reset position", resetPosition,
 			"Puts the bar back below the middle of the screen. To move it, hold Shift and drag the bar.", false))
 	end
 	Settings.RegisterAddOnCategory(category)
 
-	-- The preview follows the settings window: opened, closed, or another page picked.
+	-- The preview follows the page that shows. A frame inside the settings window checks it each
+	-- frame, so only while the window is open; it stops the preview when the window closes.
 	local panel = SettingsPanel
 	if not panel then return end
 	local previewing = false
@@ -64,10 +69,9 @@ function Options.Register(db, preview, resetPosition)
 		previewing = on
 		preview(on)
 	end
-	panel:HookScript("OnShow", Update)
-	panel:HookScript("OnHide", Update)
-	if panel.SelectCategory and hooksecurefunc then hooksecurefunc(panel, "SelectCategory", Update) end
-	Options.UpdatePreview = Update
+	local watcher = CreateFrame("Frame", nil, panel)
+	watcher:SetScript("OnUpdate", Update)
+	watcher:SetScript("OnHide", Update)
 end
 
 -- Open this addon's page.

@@ -1,9 +1,9 @@
--- Self-test in the real client, for development (not in the release zip). "/wfb selftest" reloads
+-- Self-test in the real client, for development (not in the release zip). "/wfc selftest" reloads
 -- (so the newest synced code runs), runs every check a moment after login, keeps the report and asks
 -- for a second reload: the client writes saved variables to disk only on a reload or logout, and
 -- allows ReloadUI only from a click. scripts/selftest.sh then reads the report.
 --
--- WellFedBarSelfTest (saved variables): {
+-- WellFedCountdownSelfTest (saved variables): {
 --   pending = true while a run waits for its reload, run = finished runs, last = the newest report,
 --   errors = errors this session, eats = the last eating sessions (how long Well Fed really took),
 -- }
@@ -34,7 +34,7 @@ function SelfTest.LogError(err)
 	errors[#errors + 1] = { message = tostring(err), stack = debugstack and debugstack(3) or nil }
 end
 
--- PLAYER_LOGIN: returns the table to keep in WellFedBarSelfTest.
+-- PLAYER_LOGIN: returns the table to keep in WellFedCountdownSelfTest.
 function SelfTest.Init(db)
 	saved = db or {}
 	saved.errors = errors
@@ -141,12 +141,12 @@ function SelfTest.Run(shots)
 	}
 	local text = ns.TITLE .. " self-test " .. saved.run .. ": " .. summary .. "."
 	print(text .. " Reload to save it (/reload).")
-	StaticPopupDialogs.WELLFEDBAR_SAVE = {
+	StaticPopupDialogs.WELLFEDCOUNTDOWN_SAVE = {
 		text = "%s\n\nReload to save it?", button1 = "Reload", button2 = "Later",
 		OnAccept = function() ReloadUI() end,
 		timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
 	}
-	StaticPopup_Show("WELLFEDBAR_SAVE", text)
+	StaticPopup_Show("WELLFEDCOUNTDOWN_SAVE", text)
 end
 
 -- PLAYER_ENTERING_WORLD: run a requested self-test. The request is cleared first, so a broken run
@@ -169,13 +169,17 @@ function SelfTest.OnEnteringWorld()
 	end)
 end
 
--- Screenshots: the test bar in each style, one after the other, then done(shots). Each shot is
--- { style, at }; scripts/selftest.sh lists the newest screenshot files.
+-- Screenshots: the settings page, then the test bar in each style, then done(shots). Each shot is
+-- { style, note, at }; scripts/selftest.sh lists the newest screenshot files.
 SelfTest.SHOT_WAIT = 0.8 -- seconds between showing the bar and the screenshot
 
 function SelfTest.Shots(done)
-	local db, shots, i = WellFedBarDB, {}, 0
+	local db, shots, i = WellFedCountdownDB, {}, 0
 	local before = db.style
+	local function Shot(style, note)
+		Screenshot()
+		shots[#shots + 1] = { style = style, note = note, at = time() }
+	end
 	local function Next()
 		i = i + 1
 		local style = ns.Bar.ORDER[i]
@@ -186,12 +190,22 @@ function SelfTest.Shots(done)
 		db.style = style
 		ns.TestBar()
 		C_Timer.After(SelfTest.SHOT_WAIT, function()
-			Screenshot()
-			shots[#shots + 1] = { style = style, at = time() }
+			Shot(style)
 			C_Timer.After(0.5, Next)
 		end)
 	end
-	Next()
+	-- First, while nothing else is on the bar: the settings page and its preview.
+	ns.Options.Open()
+	C_Timer.After(SelfTest.SHOT_WAIT, function()
+		local eating, frame = ns.Status().eating, WellFedCountdownFrame
+		Shot("settings page", "preview " .. tostring(eating ~= nil and eating.loop == true)
+			.. ", bar visible " .. tostring(frame:IsVisible()) .. ", strata " .. frame:GetFrameStrata()
+			.. " over " .. SettingsPanel:GetFrameStrata())
+		C_Timer.After(0.5, function()
+			HideUIPanel(SettingsPanel)
+			Next()
+		end)
+	end)
 end
 
 -- Checks -------------------------------------------------------------------------------------------
@@ -252,7 +266,7 @@ SelfTest.Add("eats", function(t)
 end)
 
 SelfTest.Add("bar", function(t)
-	local frame = WellFedBarFrame
+	local frame = WellFedCountdownFrame
 	t:Expect(frame ~= nil, "no bar frame")
 	if not frame then return end
 	local left, top = frame:GetLeft(), frame:GetTop()
@@ -268,7 +282,7 @@ end)
 SelfTest.Add("settings", function(t)
 	local panel = SettingsPanel
 	t.data = {
-		registered = ns.Options.category ~= nil, style = WellFedBarDB and WellFedBarDB.style,
+		registered = ns.Options.category ~= nil, style = WellFedCountdownDB and WellFedCountdownDB.style,
 		panel = panel ~= nil, getCurrentCategory = panel and panel.GetCurrentCategory ~= nil,
 		selectCategory = panel and panel.SelectCategory ~= nil, hooksecurefunc = hooksecurefunc ~= nil,
 		strata = panel and panel:GetFrameStrata(), level = panel and panel:GetFrameLevel(),

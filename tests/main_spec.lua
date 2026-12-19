@@ -6,7 +6,7 @@ describe("the bar in game", function()
 	before_each(function()
 		FakeWoW.Install()
 		ns = FakeWoW.LoadAddon()
-		bar = WellFedBarFrame
+		bar = WellFedCountdownFrame
 	end)
 
 	after_each(function()
@@ -102,15 +102,15 @@ describe("the bar in game", function()
 		assert.is_false(bar:IsShown())
 	end)
 
-	it("shows for a moment with /wfb test", function()
+	it("shows for a moment with /wfc test", function()
 		FakeWoW.Slash("test")
 		FakeWoW.Advance(0.1)
 		assert.is_true(bar:IsShown())
-		FakeWoW.Advance(ns.Countdown.DEFAULT_SECONDS + ns.Countdown.LINGER)
+		FakeWoW.Advance(ns.TEST_SECONDS + ns.Countdown.LINGER)
 		assert.is_false(bar:IsShown())
 	end)
 
-	it("moves only with shift held, keeps the place after a reload, and /wfb reset puts it back", function()
+	it("moves only with shift held, keeps the place after a reload, and /wfc reset puts it back", function()
 		local home = { bar:GetPoint() }
 		FakeWoW.Drag(bar, 50, 20, false)
 		assert.same(home, { bar:GetPoint() })
@@ -119,37 +119,37 @@ describe("the bar in game", function()
 		local moved = { bar:GetPoint() }
 		assert.truthy(moved[4] ~= home[4] or moved[5] ~= home[5])
 
-		local db = WellFedBarDB
+		local db = WellFedCountdownDB
 		FakeWoW.Uninstall()
 		FakeWoW.Install()
-		WellFedBarDB = db
+		WellFedCountdownDB = db
 		FakeWoW.LoadAddon()
-		bar = WellFedBarFrame
+		bar = WellFedCountdownFrame
 		assert.same({ moved[4], moved[5] }, { select(4, bar:GetPoint()) })
 
 		FakeWoW.Slash("reset")
 		assert.same(home, { bar:GetPoint() })
 	end)
 
-	it("logs the eating time in the self-test, and /wfb selftest gives a report", function()
+	it("logs the eating time in the self-test, and /wfc selftest gives a report", function()
 		FakeWoW.Eat(FakeWoW.BUFF_FOOD)
 		FakeWoW.Advance(10)
 		FakeWoW.AddBuff(FakeWoW.WELL_FED)
 		FakeWoW.Advance(2)
 		FakeWoW.StopEating()
-		local eat = WellFedBarSelfTest.eats[1]
+		local eat = WellFedCountdownSelfTest.eats[1]
 		assert.near(10, eat.wellFedAfter, 1e-9)
 
 		FakeWoW.Slash("selftest")
 		assert.equals(1, FakeWoW.reloads)
 		-- the reload: the same saved variables, the addon loads again and runs the checks
-		local saved = WellFedBarSelfTest
+		local saved = WellFedCountdownSelfTest
 		FakeWoW.Uninstall()
 		FakeWoW.Install()
-		WellFedBarSelfTest = saved
+		WellFedCountdownSelfTest = saved
 		FakeWoW.LoadAddon()
 		FakeWoW.Advance(5)
-		local last = WellFedBarSelfTest.last
+		local last = WellFedCountdownSelfTest.last
 		assert.truthy(last)
 		for _, result in ipairs(last.results) do
 			assert(result.ok, result.name .. ": " .. table.concat(result.problems, "; "))
@@ -182,7 +182,7 @@ describe("the bar in game", function()
 			FakeWoW.Install()
 			FakeWoW.notLoaded[spellID] = true
 			FakeWoW.LoadAddon()
-			bar = WellFedBarFrame
+			bar = WellFedCountdownFrame
 			FakeWoW.Eat(FakeWoW.BUFF_FOOD)
 			FakeWoW.Advance(0.1)
 			FakeWoW.StopEating()
