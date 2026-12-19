@@ -40,19 +40,18 @@ function SelfTest.Init(db)
 	saved.errors = errors
 	saved.eats = saved.eats or {}
 	saved.casts = saved.casts or {}
-	saved.seen = nil -- an older log, no longer kept
 	return saved
 end
 
-function SelfTest.Request()
-	saved.pending = true
+-- shots: also take a screenshot of the bar in each style.
+function SelfTest.Request(shots)
+	saved.pending = { shots = shots or false }
 	print(ns.TITLE .. ": reloading to run the self-test.")
 	ReloadUI()
 end
 
 -- Eating log --------------------------------------------------------------------------------------
--- Called by Main.lua only around buff food, so the development build costs no more than the
--- release when the player is not eating.
+-- Only around buff food: the development build costs no more than the release when not eating.
 --   casts: buff food casts, newest first: spell, text, seconds read.
 --   eats: buff food meals, newest first: gap (eating buff start - cast), wellFedAfter (seconds from
 --   the start until the client gave Well Fed), endedAfter and why (done, stopped).
@@ -115,7 +114,7 @@ local function Plain(value, depth)
 	return copy
 end
 
-function SelfTest.Run()
+function SelfTest.Run(shots)
 	local results, failed, names = {}, 0, {}
 	for _, check in ipairs(SelfTest.checks) do
 		local t = { data = {}, problems = {} }
@@ -138,7 +137,7 @@ function SelfTest.Run()
 	saved.run = (saved.run or 0) + 1
 	saved.last = {
 		run = saved.run, date = date("%Y-%m-%d %H:%M:%S"), summary = summary, failed = failed, results = results,
-		client = { version = version, build = build, interface = interface },
+		client = { version = version, build = build, interface = interface }, shots = shots,
 	}
 	local text = ns.TITLE .. " self-test " .. saved.run .. ": " .. summary .. "."
 	print(text .. " Reload to save it (/reload).")
@@ -153,7 +152,8 @@ end
 -- PLAYER_ENTERING_WORLD: run a requested self-test. The request is cleared first, so a broken run
 -- never reloads again and again.
 function SelfTest.OnEnteringWorld()
-	if not saved.pending then return end
+	local pending = saved.pending
+	if not pending then return end
 	saved.pending = nil
 	for _, id in ipairs(SelfTest.FOODS) do
 		C_Item.RequestLoadItemDataByID(id)
@@ -161,9 +161,37 @@ function SelfTest.OnEnteringWorld()
 		if spellID then C_Spell.RequestLoadSpellData(spellID) end
 	end
 	C_Timer.After(SelfTest.DELAY, function()
-		local ok, err = pcall(SelfTest.Run)
-		if not ok then SelfTest.LogError(err) end
+		local function Run(shots)
+			local ok, err = pcall(SelfTest.Run, shots)
+			if not ok then SelfTest.LogError(err) end
+		end
+		if type(pending) == "table" and pending.shots then SelfTest.Shots(Run) else Run(nil) end
 	end)
+end
+
+-- Screenshots: the test bar in each style, one after the other, then done(shots). Each shot is
+-- { style, at }; scripts/selftest.sh lists the newest screenshot files.
+SelfTest.SHOT_WAIT = 0.8 -- seconds between showing the bar and the screenshot
+
+function SelfTest.Shots(done)
+	local db, shots, i = WellFedBarDB, {}, 0
+	local before = db.style
+	local function Next()
+		i = i + 1
+		local style = ns.Bar.ORDER[i]
+		if not style then
+			db.style = before
+			return done(shots)
+		end
+		db.style = style
+		ns.TestBar()
+		C_Timer.After(SelfTest.SHOT_WAIT, function()
+			Screenshot()
+			shots[#shots + 1] = { style = style, at = time() }
+			C_Timer.After(0.5, Next)
+		end)
+	end
+	Next()
 end
 
 -- Checks -------------------------------------------------------------------------------------------
@@ -178,7 +206,9 @@ end)
 SelfTest.API = {
 	"C_UnitAuras.GetAuraDataByIndex", "C_Spell.GetSpellName", "C_Spell.GetSpellDescription",
 	"C_Spell.RequestLoadSpellData", "C_Item.GetItemSpell", "C_Item.RequestLoadItemDataByID", "C_Timer.After",
-	"GetTime", "IsShiftKeyDown", "ReloadUI",
+	"GetTime", "IsShiftKeyDown", "ReloadUI", "Settings.RegisterVerticalLayoutCategory",
+	"Settings.RegisterAddOnSetting", "Settings.CreateDropdown", "Settings.CreateControlTextContainer",
+	"Settings.RegisterAddOnCategory", "Settings.OpenToCategory", "CreateSettingsButtonInitializer", "Screenshot",
 }
 
 SelfTest.Add("api", function(t)
@@ -232,6 +262,69 @@ SelfTest.Add("bar", function(t)
 			and top - frame:GetHeight() >= 0
 		t:Expect(inside, "the bar is partly off screen")
 	end
+end)
+
+-- The settings page, and what the preview needs from the settings window.
+SelfTest.Add("settings", function(t)
+	local panel = SettingsPanel
+	t.data = {
+		registered = ns.Options.category ~= nil, style = WellFedBarDB and WellFedBarDB.style,
+		panel = panel ~= nil, getCurrentCategory = panel and panel.GetCurrentCategory ~= nil,
+		selectCategory = panel and panel.SelectCategory ~= nil, hooksecurefunc = hooksecurefunc ~= nil,
+		strata = panel and panel:GetFrameStrata(), level = panel and panel:GetFrameLevel(),
+	}
+	t:Expect(t.data.registered, "the settings page is not registered")
+	t:Expect(t.data.panel, "no SettingsPanel: no preview")
+	t:Expect(t.data.getCurrentCategory and t.data.selectCategory,
+		"the settings window cannot say which page shows: the preview plays on every page")
+end)
+
+-- Every style applies to the bar without an error; its size in each.
+SelfTest.Add("styles", function(t)
+	local bar = ns.bar
+	if not bar then return t:Expect(false, "no bar") end
+	local before = bar.style
+	for _, key in ipairs(ns.Bar.ORDER) do
+		local ok, err = pcall(bar.ApplyStyle, bar, key)
+		t.data[key] = { ok = ok, width = bar.frame:GetWidth(), height = bar.frame:GetHeight() }
+		t:Expect(ok, key .. ": " .. tostring(err))
+	end
+	bar:ApplyStyle(before)
+end)
+
+-- How the client draws its own casting bar (what Blizzlike copies): the atlases it has, and the
+-- frame, size and art of each texture of the player's casting bar.
+SelfTest.Add("castbar", function(t)
+	local atlases = {}
+	for _, name in ipairs({ "ui-castingbar-frame", "ui-castingbar-background", "ui-castingbar-filling-standard",
+		"ui-castingbar-filling-channel", "ui-castingbar-textbox", "ui-castingbar-pip",
+		"ui-castingbar-full-glow-standard" }) do
+		local info = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(name)
+		atlases[name] = info and (info.width .. "x" .. info.height) or false
+	end
+	t.data.atlases = atlases
+	local frame = PlayerCastingBarFrame or CastingBarFrame
+	t.data.frame = frame and frame:GetName() or false
+	if not frame then return end
+	t.data.size = math.floor(frame:GetWidth() + 0.5) .. "x" .. math.floor(frame:GetHeight() + 0.5)
+	t.data.fill = frame.GetStatusBarTexture and frame:GetStatusBarTexture()
+		and (frame:GetStatusBarTexture():GetAtlas() or tostring(frame:GetStatusBarTexture():GetTexture())) or false
+	local regions = {}
+	for _, r in ipairs({ frame:GetRegions() }) do
+		if r.GetAtlas then
+			local point, rel, relPoint, x, y = r:GetPoint(1)
+			regions[#regions + 1] = table.concat({ tostring(r:GetDebugName()), tostring(r:GetAtlas() or r:GetTexture()),
+				math.floor(r:GetWidth() + 0.5) .. "x" .. math.floor(r:GetHeight() + 0.5),
+				tostring(point) .. ">" .. tostring(relPoint) .. " " .. tostring(x) .. "," .. tostring(y),
+				tostring(r:GetDrawLayer()), r:IsShown() and "shown" or "hidden" }, " | ")
+		elseif r.GetFontObject then
+			local point, _, relPoint, x, y = r:GetPoint(1)
+			regions[#regions + 1] = table.concat({ "text " .. tostring(r:GetDebugName()),
+				tostring(r:GetFontObject() and r:GetFontObject():GetName()),
+				tostring(point) .. ">" .. tostring(relPoint) .. " " .. tostring(x) .. "," .. tostring(y) }, " | ")
+		end
+	end
+	t.data.regions = regions
 end)
 
 SelfTest.Add("errors", function(t)

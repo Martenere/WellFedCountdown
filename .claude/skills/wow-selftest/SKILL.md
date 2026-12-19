@@ -27,7 +27,8 @@ Code: `WellFedBar/dev/SelfTest.lua`.
 2. Run `scripts/sync.sh`.
 3. Start the watcher with a background shell: `scripts/selftest.sh --wait 900`.
 4. Ask the player to type `/wfb selftest`, then click Reload in the popup a few seconds later. Say
-   why in one short sentence. To check the timing, ask them to eat a buff food first and stay
+   why in one short sentence. To see the bar, ask for `/wfb selftest shots`: one screenshot per
+   style, listed at the end of the report. Open them with your file reader: they are images. To check the timing, ask them to eat a buff food first and stay
    seated until Well Fed (the `eats` check).
 5. When the watcher returns: exit 0 all passed, 1 a check failed, 2 no report.
    `scripts/selftest.sh --check NAME` prints one check's data in full, `--full` all of it.
@@ -44,6 +45,8 @@ Code: `WellFedBar/dev/SelfTest.lua`.
 | casts  | buff food casts: spell, text, seconds read                   | never                                          |
 | eats   | meals: seconds counted, `gap` (buff - cast), `wellFedAfter`   | Well Fed came more than 1 s off the count      |
 | bar    | the bar's position and size                                  | it is partly off screen                        |
+| settings | the page is registered; what the settings window offers      | not registered, or the preview cannot tell pages apart |
+| styles | each style's size                                            | a style raises an error                        |
 | errors | errors the addon reported this session                       | any error                                      |
 
 `casts`, `eats` and `errors` are kept on every reload, not only by a self-test run: a plain

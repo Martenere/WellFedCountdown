@@ -1,40 +1,37 @@
 # AGENTS.md
 
 WoW addon for the WoW Forever client: a bar that counts down to Well Fed while the player eats buff
-food. The addon lives in `WellFedBar/`; the repo root is tooling only. It is meant to stay small:
-add a file or a setting only when a player would miss it.
+food. The addon lives in `WellFedBar/`; the repo root is tooling only. Keep it small: add a file or
+a setting only when a player would miss it.
 
-- `Countdown.lua` is pure Lua (no WoW API): which buff is buff food, the seconds to Well Fed, what the
-  bar shows at a time. `Bar.lua` draws. `Main.lua` reads the WoW API and wires events and `/wfb`.
-  `dev/SelfTest.lua` is the in-game self-test (development only, left out of the release zip).
-- Buff food is found by the spell the player casts to eat: its text names Well Fed (the name of
-  spell 19705), with the seconds just before that word. No word lists per language. Eating casts
-  that spell and a plain "Food" spell at once, and gives a plain "Food" buff for every food (seen
-  in the client). The eating buff is the buff of a spell cast at that moment, beginning with it
-  (time alone is not enough: a world buff can begin then too); it gives the start and
-  ends when the player stands up.
-- Cost matters: idle, nothing may run per frame, and the addon hears only the player's own casts
-  (a cached lookup per spell). Buffs are watched only from a buff food cast until the countdown
-  ends. The "cost" specs in `tests/main_spec.lua` pin this; keep them passing.
-- A handler never starts the action that fires its own event (the client may answer at once,
-  from inside the call): note it and act on the next frame. The fake client answers at once too.
+- Files: `Countdown.lua` is pure Lua (no WoW API), `Chrome.lua` and `Bar.lua` draw, `Options.lua` is
+  the settings page, `Main.lua` wires WoW and `/wfb`, `dev/` holds the in-game self-test
+  (development only, not in the release zip).
 - Run `scripts/test.sh` before you commit. Do not change existing tests unless the user asks.
 - After changing `WellFedBar/`, run `scripts/sync.sh` so the user can test it in game.
 - To see a change in the real client, use the self-test loop (`.claude/skills/wow-selftest/SKILL.md`):
   the user types `/wfb selftest` and you read the report with `scripts/selftest.sh`. Don't ask the
   user to copy output back.
 - Machine paths live in `.env` (see `.env.example`), never in scripts.
-- README.md and CHANGELOG.md are for players: only what they notice, plain and short. CHANGELOG.md is
-  written by hand for each release (`scripts/check_release_notes.sh` guards it).
+- README.md and CHANGELOG.md are for players: only what they notice, plain and short.
+- Where knowledge goes: a client or game rule goes into the fake client or a spec first, so breaking
+  it fails a test. Only what can't be tested goes into a comment: a contract, or why something
+  non-obvious is right. Change history and rejected ideas go in the commit message. Delete a
+  comment that a spec covers, that explains a change, or that names its callers.
 
 ## How we write tests
 
 Tests pin behaviour, not implementation. A test fails only when something a player or a caller
-would notice breaks. A change to internal code, a label, a colour or a size does not break it.
+would notice breaks. A change to internal code, a label, a colour or a size does not break it. If
+every implementation change needs test changes, a failing test says nothing, and "do not change
+existing tests" has no use.
 
 - Test through the public entry points: `Countdown.*` for the logic, and the whole addon through
-  the fake client (`tests/helpers/fakewow.lua`: eat, let time pass, type a slash command, drag).
-- Do not repeat values from the code (pixels, colours, durations). Take them from the code
-  (`Countdown.LINGER`) or from the input (the 10 in a real food text), or assert a relation.
+  the fake client (`tests/helpers/fakewow.lua`: eat, let time pass, open settings, type `/wfb`).
+- Do not repeat values from the code (pixels, colours, durations, labels). Take them from the code
+  (`Countdown.LINGER`, `Options.DEFAULTS`) or the input, or assert a relation.
+- Check only the fields the test is about. When a style or setting is added, existing tests must
+  still pass unchanged: loop over the registry (`Bar.ORDER`) instead of counting or naming its items.
+- Find things by key, not by position (`FakeWoW.SettingsRow("style")`).
 - Real client texts are the best fixtures: copy them from a self-test report (`foods`, `buffs`).
 - Restore the fake client in `after_each`, so one failing test does not break the tests after it.

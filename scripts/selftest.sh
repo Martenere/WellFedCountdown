@@ -7,6 +7,7 @@
 #        scripts/selftest.sh --check NAME      # one check's data in full
 #        scripts/selftest.sh --full            # every check's data
 #        scripts/selftest.sh --path            # the saved variables file
+# With "/wfb selftest shots" the report ends with the screenshot files, newest last.
 # Exit code: 0 all checks passed, 1 a check failed, 2 no report or timed out.
 # Needs WOW_DIR (and Lua 5.1, see LUA) in .env; WOW_ACCOUNT picks the account folder.
 set -euo pipefail
@@ -39,7 +40,7 @@ case "${1:-}" in
 --wait)
 	timeout="${2:-600}"
 	before="$(run_id)"
-	echo "Waiting up to ${timeout}s for self-test run $((before + 1)). In game, type: /wfb selftest"
+	echo "Waiting up to ${timeout}s for self-test run $((before + 1)). In game, type: /wfb selftest (or /wfb selftest shots)"
 	end=$((SECONDS + timeout))
 	until (($(run_id) > before)); do
 		((SECONDS < end)) || {
@@ -70,4 +71,10 @@ case "${1:-}" in
 *) lua51 "$REPORT" "$file" || status=$? ;;
 esac
 
+shots="$(lua51 "$REPORT" "$file" shots)"
+if ((shots > 0)); then
+	echo
+	echo "Screenshot files, newest last:"
+	ls -tr "$FOREVER"/Screenshots/* 2>/dev/null | tail -n "$shots" | while IFS= read -r shot; do native "$shot"; done
+fi
 exit "$status"

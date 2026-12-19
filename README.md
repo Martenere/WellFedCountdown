@@ -7,7 +7,9 @@ did not come.
 ## How it works
 
 - The bar shows up only for food and drink that gives Well Fed.
-- Shift-drag the bar to move it. `/wfb test` shows it for a moment so you can place it.
+- Three styles: Blizzlike, Neutral and Hypermodern. Pick one in Options > AddOns > WellFedBar
+  (or type `/wfb`). While that page is open, the bar plays a preview so you see your choice.
+- Shift-drag the bar to move it, also during the preview. `/wfb test` shows it for a moment.
   `/wfb reset` puts it back in the middle.
 - Works with English and German game clients.
 

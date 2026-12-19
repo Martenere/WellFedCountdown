@@ -1,10 +1,5 @@
--- WoW wiring: events, the eating countdown and /wfb. Loaded last.
+-- WoW wiring: events, the eating countdown and /wfb.
 -- dev/SelfTest.lua (ns.SelfTest) is not in the release zip: everything here works without it.
---
--- Cost: idle, nothing runs per frame and only the player's own casts arrive (one table lookup
--- each; a spell's text is read once per session). Only after a buff food cast does the addon listen
--- to the player's buffs, until the countdown ends or the player stands up. The bar's OnUpdate runs
--- only while it is shown.
 local _, ns = ...
 
 local Countdown = ns.Countdown
@@ -60,7 +55,7 @@ local function ReadBuff(aura)
 	}
 end
 
--- The player's buffs: { name, icon, spellID, id, start }. Read only around a buff food cast.
+-- The player's buffs: { name, icon, spellID, id, start }.
 function ns.PlayerBuffs()
 	local buffs = {}
 	for i = 1, 40 do
@@ -85,26 +80,39 @@ local bar
 local pending -- { at, seconds, spellID }: a buff food cast whose eating buff is not found yet
 local eating -- { start, seconds, icon, id, name, test }: the countdown on the bar
 
-local function Stop(reason)
-	if not eating then return end
-	if ns.SelfTest and not eating.test then ns.SelfTest.OnEatEnd(reason, GetTime()) end
-	eating = nil
-	bar:Hide()
-	if not pending then WatchBuffs(false) end
-end
+local previewing = false -- the settings page is open: the bar plays a preview when not in use
 
 local function Begin(countdown)
 	eating = countdown
 	bar:Begin(countdown.icon)
 end
 
+local function BeginPreview()
+	Begin({ start = GetTime(), seconds = Countdown.DEFAULT_SECONDS, icon = ns.TEST_ICON, test = true, loop = true })
+end
+
+local function Stop(reason)
+	if not eating then return end
+	if ns.SelfTest and not eating.test then ns.SelfTest.OnEatEnd(reason, GetTime()) end
+	local wasPreview = eating.loop
+	eating = nil
+	bar:Hide()
+	if not pending then WatchBuffs(false) end
+	if previewing and not wasPreview then BeginPreview() end -- a meal ended on the open settings page
+end
+
 local function Tick()
-	local phase, remaining, fraction = Countdown.State(eating.start, eating.seconds, GetTime())
-	if not phase then return Stop("done") end
+	local now = GetTime()
+	local phase, remaining, fraction = Countdown.State(eating.start, eating.seconds, now)
+	if not phase then
+		if not eating.loop then return Stop("done") end
+		eating.start = now -- the settings preview plays again
+		phase, remaining, fraction = Countdown.State(eating.start, eating.seconds, now)
+	end
 	bar:Update(phase, remaining, fraction, wellFedName)
 end
 
--- Look for the eating buff of the pending cast (it may arrive before or after the cast event).
+-- Look for the eating buff of the pending cast.
 local function Match()
 	local cast = pending
 	local buff = Countdown.Find(ns.PlayerBuffs(), cast)
@@ -114,8 +122,7 @@ local function Match()
 	if ns.SelfTest then ns.SelfTest.OnEatStart(cast, eating) end
 end
 
--- The player's last casts, in a small ring (no table per cast): eating casts the food's spell and
--- the plain eating spell at the same moment, in either order.
+-- The player's last casts, in a small ring (no table per cast).
 local RECENT = 4
 local recentSpell, recentAt, recentNext = {}, {}, 1
 
@@ -132,7 +139,7 @@ local function OnFoodCast(at, seconds, spellID)
 	C_Timer.After(Countdown.MATCH, function()
 		if pending ~= cast then return end
 		pending = nil
-		if not eating then WatchBuffs(false) end
+		if not eating or eating.test then WatchBuffs(false) end -- the preview and /wfb test need no buffs
 	end)
 end
 
@@ -161,20 +168,39 @@ local function SpellText(spellID)
 	if text ~= nil and text ~= "" then return text end
 end
 
+-- Seconds for a spell from its loaded text (nil: it has none), false when it is not buff food. Kept
+-- only once the name of Well Fed is known: nil (decide again on the next cast) before.
+local function Decide(spellID, text)
+	local wellFed = ns.WellFedName()
+	if not wellFed then return nil end
+	foodSeconds[spellID] = text and Countdown.Seconds(text, wellFed) or false
+	return foodSeconds[spellID]
+end
+
 -- Seconds for a spell, false when it is not buff food, nil while its text loads.
 local function FoodSeconds(spellID, at)
 	local known = foodSeconds[spellID]
 	if known ~= nil then return known end
 	local text = SpellText(spellID)
-	if text then
-		foodSeconds[spellID] = Countdown.Seconds(text, ns.WellFedName()) or false
-		return foodSeconds[spellID]
-	end
+	if text then return Decide(spellID, text) end
 	if not loading[spellID] then
 		loading[spellID] = at
 		loadingCount = loadingCount + 1
 		if loadingCount == 1 then events:RegisterEvent("SPELL_DATA_LOAD_RESULT") end
-		C_Spell.RequestLoadSpellData(spellID) -- may answer at once, from inside this call
+		C_Spell.RequestLoadSpellData(spellID)
+	end
+end
+
+-- The settings page's preview: a countdown in a loop, over the settings window.
+local function Preview(on)
+	previewing = on
+	if on then
+		ns.WellFedName()
+		if not eating then BeginPreview() end
+		bar:RaiseAbove(SettingsPanel)
+	else
+		if eating and eating.loop then Stop("preview") end
+		bar:RaiseAbove(nil)
 	end
 end
 
@@ -184,8 +210,10 @@ local handlers = {}
 
 function handlers.PLAYER_LOGIN()
 	events:UnregisterEvent("PLAYER_LOGIN")
-	WellFedBarDB = WellFedBarDB or {}
+	WellFedBarDB = ns.Options.Init(WellFedBarDB)
 	bar = ns.Bar.New(WellFedBarDB, Guarded(Tick, function() Stop("error") end))
+	ns.bar = bar
+	ns.Options.Register(WellFedBarDB, Guarded(Preview), Guarded(function() bar:ResetPosition() end))
 	if ns.SelfTest then
 		WellFedBarSelfTest = ns.SelfTest.Init(WellFedBarSelfTest)
 		Register("PLAYER_ENTERING_WORLD")
@@ -222,16 +250,15 @@ end
 
 -- A requested spell text. Decided on the next frame, not here: this event can fire from inside the
 -- request, while the cast handler is still running.
-function handlers.SPELL_DATA_LOAD_RESULT(spellID)
+function handlers.SPELL_DATA_LOAD_RESULT(spellID, success)
 	local at = loading[spellID]
 	if not at then return end
 	loading[spellID] = nil
 	loadingCount = loadingCount - 1
 	if loadingCount == 0 then events:UnregisterEvent("SPELL_DATA_LOAD_RESULT") end
 	C_Timer.After(0, Guarded(function()
-		local text = SpellText(spellID)
-		foodSeconds[spellID] = Countdown.Seconds(text, ns.WellFedName()) or false
-		if foodSeconds[spellID] then OnFoodCast(at, foodSeconds[spellID], spellID) end
+		local seconds = success and Decide(spellID, SpellText(spellID))
+		if seconds then OnFoodCast(at, seconds, spellID) end
 	end))
 end
 
@@ -239,23 +266,30 @@ for event, handler in pairs(handlers) do handlers[event] = Guarded(handler) end
 events:SetScript("OnEvent", function(_, event, ...) handlers[event](...) end)
 events:RegisterEvent("PLAYER_LOGIN")
 
--- For the self-test: what the addon is doing now.
+-- What the addon is doing now.
 function ns.Status()
 	return { pending = pending, eating = eating, watching = watching }
+end
+
+-- /wfb test: the bar for one countdown, to see it and place it.
+function ns.TestBar()
+	ns.WellFedName()
+	Begin({ start = GetTime(), seconds = Countdown.DEFAULT_SECONDS, icon = ns.TEST_ICON, test = true })
 end
 
 SLASH_WELLFEDBAR1 = "/wfb"
 SlashCmdList.WELLFEDBAR = Guarded(function(msg)
 	msg = (msg or ""):lower():match("^%s*(.-)%s*$")
 	if msg == "test" and bar then
-		ns.WellFedName()
-		Begin({ start = GetTime(), seconds = Countdown.DEFAULT_SECONDS, icon = ns.TEST_ICON, test = true })
+		ns.TestBar()
 	elseif msg == "reset" and bar then
 		bar:ResetPosition()
-	elseif msg == "selftest" and ns.SelfTest then
-		ns.SelfTest.Request() -- for development: see scripts/selftest.sh
+	elseif (msg == "selftest" or msg == "selftest shots") and ns.SelfTest then
+		ns.SelfTest.Request(msg == "selftest shots") -- for development: see scripts/selftest.sh
+	elseif msg == "" and ns.Options.category then
+		ns.Options.Open()
 	else
-		print(ns.TITLE .. ": counts down to Well Fed while you eat buff food. Shift-drag the bar to move it."
-			.. " /wfb test shows the bar, /wfb reset puts it back in place.")
+		print(ns.TITLE .. ": counts down to Well Fed while you eat buff food. /wfb opens the settings (style,"
+			.. " position). Shift-drag the bar to move it. /wfb test shows the bar, /wfb reset puts it back in place.")
 	end
 end)

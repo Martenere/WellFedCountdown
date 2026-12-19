@@ -27,6 +27,14 @@ FakeWoW.PLAIN_FOOD = 1000001 -- bread's spell (made-up ID)
 FakeWoW.NO_TEXT = 1229741 -- a spell with no text (Camp Benefits)
 FakeWoW.WORLD_BUFF = 460939 -- Might of Stormwind: a buff that can begin at any moment
 
+-- The casting bar atlases the client has (self-test "castbar"), with made-up texture coordinates.
+FakeWoW.ATLASES = {}
+for _, name in ipairs({ "ui-castingbar-frame", "ui-castingbar-background", "ui-castingbar-filling-standard",
+	"ui-castingbar-filling-channel", "ui-castingbar-textbox", "ui-castingbar-pip", "ui-castingbar-full-glow-standard" }) do
+	FakeWoW.ATLASES[name] = { width = 208, height = 11, leftTexCoord = 0.1, rightTexCoord = 0.9, topTexCoord = 0.2,
+		bottomTexCoord = 0.3 }
+end
+
 FakeWoW.SPELLS = {
 	[FakeWoW.NO_TEXT] = { name = "Camp Benefits", icon = 7808144, duration = 3600, description = "" },
 	[FakeWoW.WORLD_BUFF] = { name = "Might of Stormwind", icon = 135763, duration = 3600,
@@ -58,8 +66,42 @@ local function NewFrame(name)
 	return frame
 end
 
-function Frame:Show() self.shown = true end
-function Frame:Hide() self.shown = false end
+local function RunHooks(frame, script)
+	for _, fn in ipairs(frame.hooks and frame.hooks[script] or {}) do fn(frame) end
+end
+function Frame:Show()
+	if self.shown then return end
+	self.shown = true
+	RunHooks(self, "OnShow")
+end
+function Frame:Hide()
+	if not self.shown then return end
+	self.shown = false
+	RunHooks(self, "OnHide")
+end
+function Frame:SetShown(shown) if shown then self:Show() else self:Hide() end end
+function Frame:HookScript(script, fn)
+	self.hooks = self.hooks or {}
+	self.hooks[script] = self.hooks[script] or {}
+	table.insert(self.hooks[script], fn)
+end
+function Frame:SetFrameStrata(strata) self.strata = strata end
+function Frame:GetFrameStrata() return self.strata or "MEDIUM" end
+function Frame:SetFrameLevel(level) self.level = level end
+function Frame:GetFrameLevel() return self.level or 1 end
+function Frame:SetSize(width, height) self.width, self.height = width, height end
+-- Like the client: a status bar takes a texture file (a path or a file ID), not an atlas name, and
+-- nothing can anchor to its fill texture.
+function Frame:SetStatusBarTexture(texture)
+	assert(type(texture) ~= "string" or texture:find("\\", 1, true), "not a texture file: " .. tostring(texture))
+	self.barTexture = texture
+end
+function Frame:GetStatusBarTexture()
+	self.fill = self.fill or NewFrame()
+	self.fill.isStatusBarFill = true
+	return self.fill
+end
+function Frame:CreateMaskTexture() return NewFrame() end
 function Frame:IsShown() return self.shown end
 function Frame:SetScript(event, fn) self.scripts[event] = fn end
 function Frame:GetScript(event) return self.scripts[event] end
@@ -67,6 +109,7 @@ function Frame:RegisterEvent(event) self.events[event] = true end
 function Frame:RegisterUnitEvent(event, unit) self.events[event] = unit end
 function Frame:UnregisterEvent(event) self.events[event] = nil end
 function Frame:SetPoint(point, relativeTo, relativePoint, x, y)
+	assert(not (type(relativeTo) == "table" and relativeTo.isStatusBarFill), "anchored to a status bar's fill")
 	self.points = { { point, relativeTo, relativePoint, x or 0, y or 0 } }
 end
 function Frame:ClearAllPoints() self.points = {} end
@@ -90,9 +133,10 @@ function Frame:GetHeight() return self.height or 18 end
 
 -- Install ------------------------------------------------------------------------------------------
 
-local GLOBALS = { "CreateFrame", "UIParent", "GetTime", "C_UnitAuras", "C_Spell", "C_Item", "C_Timer", "C_AddOns",
+local GLOBALS = { "CreateFrame", "UIParent", "GetTime", "C_UnitAuras", "C_Spell", "C_Item", "C_Timer", "C_AddOns", "C_Texture",
 	"IsShiftKeyDown", "SlashCmdList", "print", "ReloadUI", "GetBuildInfo", "GetLocale", "StaticPopupDialogs",
-	"StaticPopup_Show", "date", "WellFedBarDB", "WellFedBarSelfTest", "WellFedBarFrame", "SLASH_WELLFEDBAR1" }
+	"StaticPopup_Show", "date", "time", "Screenshot", "Settings", "SettingsPanel", "hooksecurefunc", "CreateSettingsButtonInitializer",
+	"CreateSettingsListSectionHeaderInitializer", "WellFedBarDB", "WellFedBarSelfTest", "WellFedBarFrame", "SLASH_WELLFEDBAR1" }
 
 function FakeWoW.Install()
 	FakeWoW.saved = {}
@@ -101,8 +145,10 @@ function FakeWoW.Install()
 	FakeWoW.now, FakeWoW.shift, FakeWoW.reloads = 1000, false, 0
 	FakeWoW.overflow, FakeWoW.lastAuraID = nil, 0
 	FakeWoW.auraReads, FakeWoW.textReads = 0, 0 -- how often the addon read buffs and spell texts
+	FakeWoW.notLoaded = {} -- spell IDs the client has no data for yet: no name, no text, loading fails
 
 	CreateFrame = function(_, name) return NewFrame(name) end
+	CreateColor = function(r, g, b, a) return { r = r, g = g, b = b, a = a, SetRGBA = function() end } end
 	UIParent = NewFrame("UIParent")
 	UIParent.width, UIParent.height = 1920, 1080
 	GetTime = function() return FakeWoW.now end
@@ -114,7 +160,9 @@ function FakeWoW.Install()
 	GetLocale = function() return "enUS" end
 	StaticPopupDialogs = {}
 	StaticPopup_Show = function() end
-	date = os.date
+	date, time = os.date, os.time
+	FakeWoW.screenshots = {} -- the style of the bar at each Screenshot()
+	Screenshot = function() table.insert(FakeWoW.screenshots, WellFedBarDB and WellFedBarDB.style or "?") end
 
 	C_UnitAuras = {
 		GetAuraDataByIndex = function(unit, index)
@@ -124,13 +172,14 @@ function FakeWoW.Install()
 		end,
 	}
 	C_Spell = {
-		GetSpellName = function(id) return FakeWoW.SPELLS[id] and FakeWoW.SPELLS[id].name end,
+		GetSpellName = function(id) return not FakeWoW.notLoaded[id] and FakeWoW.SPELLS[id] and FakeWoW.SPELLS[id].name or nil end,
 		GetSpellDescription = function(id)
 			FakeWoW.textReads = FakeWoW.textReads + 1
+			if FakeWoW.notLoaded[id] then return nil end
 			return FakeWoW.SPELLS[id] and FakeWoW.SPELLS[id].description or ""
 		end,
 		-- Like the client: data that is already there is reported at once, inside the call.
-		RequestLoadSpellData = function(id) FakeWoW.Fire("SPELL_DATA_LOAD_RESULT", id, true) end,
+		RequestLoadSpellData = function(id) FakeWoW.Fire("SPELL_DATA_LOAD_RESULT", id, not FakeWoW.notLoaded[id]) end,
 	}
 	C_Item = {
 		GetItemSpell = function() return "Food", FakeWoW.BUFF_FOOD end,
@@ -138,6 +187,84 @@ function FakeWoW.Install()
 	}
 	C_Timer = { After = function(seconds, fn) table.insert(FakeWoW.timers, { at = FakeWoW.now + seconds, fn = fn }) end }
 	C_AddOns = { GetAddOnMetadata = function() return "16001" end }
+	C_Texture = { GetAtlasInfo = function(name) return FakeWoW.ATLASES[name] end }
+	FakeWoW.InstallSettings()
+end
+
+-- Settings ------------------------------------------------------------------------------------------
+-- Blizzard's Settings API as the addon uses it, and the settings window (SettingsPanel): it shows one
+-- page (category) at a time. FakeWoW.pages: the registered pages, each with its rows.
+
+FakeWoW.OTHER_PAGE = { name = "Interface", GetID = function() return 1 end, rows = {} }
+
+function FakeWoW.InstallSettings()
+	FakeWoW.pages = {}
+	local nextID = 100
+	Settings = {
+		VarType = { Boolean = "Boolean", String = "String", Number = "Number" },
+		RegisterVerticalLayoutCategory = function(name)
+			nextID = nextID + 1
+			local id = nextID
+			local page = { name = name, rows = {}, GetID = function() return id end }
+			return page, { AddInitializer = function(_, row) table.insert(page.rows, row) end }
+		end,
+		RegisterAddOnCategory = function(page) table.insert(FakeWoW.pages, page) end,
+		-- A setting writes the saved table, as the client's does.
+		RegisterAddOnSetting = function(_, variable, key, tbl, varType, label, default)
+			return { variable = variable, key = key, label = label, default = default,
+				SetValue = function(_, value) tbl[key] = value end, GetValue = function() return tbl[key] end }
+		end,
+		CreateControlTextContainer = function()
+			local data = {}
+			return { Add = function(_, value, label) table.insert(data, { value = value, label = label }) end,
+				GetData = function() return data end }
+		end,
+		CreateDropdown = function(page, setting, options)
+			local row = { kind = "dropdown", setting = setting, options = options }
+			table.insert(page.rows, row)
+			return row
+		end,
+		OpenToCategory = function(id)
+			for _, page in ipairs(FakeWoW.pages) do
+				if page:GetID() == id then FakeWoW.OpenSettings(page) end
+			end
+		end,
+	}
+	CreateSettingsButtonInitializer = function(label, text, onClick)
+		return { kind = "button", label = label, text = text, onClick = onClick }
+	end
+	CreateSettingsListSectionHeaderInitializer = function(name) return { kind = "header", label = name } end
+	hooksecurefunc = function(tbl, name, hook)
+		local original = tbl[name]
+		tbl[name] = function(...)
+			local result = original(...)
+			hook(...)
+			return result
+		end
+	end
+
+	SettingsPanel = NewFrame("SettingsPanel")
+	SettingsPanel.shown = false
+	SettingsPanel.strata, SettingsPanel.level = "HIGH", 500
+	function SettingsPanel:SelectCategory(page) self.current = page end
+	function SettingsPanel:GetCurrentCategory() return self.current end
+end
+
+-- Open the settings window at `page` (default: the addon's page).
+function FakeWoW.OpenSettings(page)
+	SettingsPanel:Show()
+	SettingsPanel:SelectCategory(page or FakeWoW.pages[1])
+end
+
+function FakeWoW.CloseSettings()
+	SettingsPanel:Hide()
+end
+
+-- A row of the addon's page, by its setting's key or its label.
+function FakeWoW.SettingsRow(key)
+	for _, row in ipairs(FakeWoW.pages[1].rows) do
+		if (row.setting and row.setting.key == key) or row.label == key then return row end
+	end
 end
 
 function FakeWoW.Uninstall()

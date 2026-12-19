@@ -175,6 +175,28 @@ describe("the bar in game", function()
 	end)
 
 	-- Cost: the addon must not use CPU when the player is not eating buff food.
+	-- The client may not have a spell's data yet: the first cast then shows no bar, but the next does.
+	it("shows the bar on a later meal when the client had not loaded the spells at first", function()
+		for _, spellID in ipairs({ FakeWoW.WELL_FED, FakeWoW.BUFF_FOOD }) do
+			FakeWoW.Uninstall()
+			FakeWoW.Install()
+			FakeWoW.notLoaded[spellID] = true
+			FakeWoW.LoadAddon()
+			bar = WellFedBarFrame
+			FakeWoW.Eat(FakeWoW.BUFF_FOOD)
+			FakeWoW.Advance(0.1)
+			FakeWoW.StopEating()
+			FakeWoW.Advance(ns.Countdown.MATCH)
+
+			FakeWoW.notLoaded[spellID] = nil
+			FakeWoW.Eat(FakeWoW.BUFF_FOOD)
+			FakeWoW.Advance(0.1)
+			assert(bar:IsShown(), "no bar once spell " .. spellID .. " loaded")
+			FakeWoW.StopEating()
+			FakeWoW.Advance(0.1)
+		end
+	end)
+
 	describe("cost", function()
 		-- A busy moment of normal play: other units' buffs, the player's own buffs and casts.
 		local function Play()

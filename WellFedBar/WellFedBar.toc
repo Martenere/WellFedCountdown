@@ -11,7 +11,9 @@
 #@end-non-debug@
 
 Countdown.lua
+Chrome.lua
 Bar.lua
+Options.lua
 #@debug@
 dev\SelfTest.lua
 #@end-debug@

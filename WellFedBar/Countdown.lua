@@ -12,9 +12,7 @@ Countdown.MATCH = 1.5 -- most seconds between a buff food cast and the start of 
 
 -- Seconds of eating before Well Fed, read from a food spell's text, or nil when the text does not
 -- promise Well Fed. wellFed is the client's name for the buff ("Well Fed", "Satt"); the time is
--- the last number shortly before it:
---   "If you spend at least 10 sec eating, you will become well fed and gain ..."
---   "Wenn Ihr mindestens 10 Sek. mit Essen verbringt, werdet Ihr satt und ..."
+-- the last number shortly before it.
 function Countdown.Seconds(text, wellFed)
 	if type(text) ~= "string" or type(wellFed) ~= "string" or wellFed == "" then return nil end
 	local at = text:lower():find(wellFed:lower(), 1, true)
@@ -26,10 +24,8 @@ function Countdown.Seconds(text, wellFed)
 	return tonumber(last) or Countdown.DEFAULT_SECONDS
 end
 
--- The eating buff of a buff food cast, or nil. Eating casts the food's spell and the plain "Food"
--- (or "Drink") spell at the same moment, and the eating buff is that plain spell's buff. So the buff
--- must come from one of the spells cast then, and begin with them: another buff that happens to
--- begin at the same moment (a world buff, a buff from a group member) is not taken.
+-- The eating buff of a buff food cast, or nil: a buff of one of the spells cast then, beginning
+-- with them.
 -- cast = { at, spells = { [spellID] = true } }; buffs: { { spellID, start } } (start nil: no duration).
 function Countdown.Find(buffs, cast)
 	for _, buff in ipairs(buffs) do

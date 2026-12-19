@@ -4,6 +4,7 @@
 --   full         every check with all its data
 --   check NAME   one check's data in full
 --   run          only the run number (0 when there is no report yet)
+--   shots        only how many screenshots the newest run took
 -- Exit code: 0 all checks passed, 1 a check failed, 2 no report.
 
 local file, mode, name = arg[1], arg[2] or "summary", arg[3]
@@ -18,6 +19,9 @@ local last = saved.last
 
 if mode == "run" then
 	print(saved.run or 0)
+	os.exit(0)
+elseif mode == "shots" then
+	print(last and last.shots and #last.shots or 0)
 	os.exit(0)
 end
 
@@ -107,5 +111,10 @@ for _, result in ipairs(last.results) do
 			print("  data: " .. #data .. " characters (scripts/selftest.sh --check " .. result.name .. ")")
 		end
 	end
+end
+if last.shots then
+	print("")
+	if last.shots.skipped then print("Screenshots skipped: " .. last.shots.skipped) end
+	for i, shot in ipairs(last.shots) do print("Screenshot " .. i .. ": " .. shot.style) end
 end
 os.exit(last.failed == 0 and 0 or 1)
