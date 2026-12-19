@@ -4,6 +4,7 @@
 ## Author: Marten Elfving
 ## IconTexture: Interface\Icons\INV_Misc_Fork&Knife
 ## Version: @project-version@
+## X-Curse-Project-ID: 1887817
 #@debug@
 ## SavedVariables: WellFedCountdownDB, WellFedCountdownSelfTest
 #@end-debug@

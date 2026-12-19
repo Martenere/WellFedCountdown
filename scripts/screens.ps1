@@ -60,13 +60,16 @@ public static class Cutout {
 		return cut;
 	}
 
-	// The bars side by side under gold labels, on the background at 1:1: the middle of its upper part,
-	// above the player character.
+	// The bars stacked, each after its gold label, on the background at 1:1: the middle of its upper
+	// part, above the player character. Stacked, the picture stays narrow enough for CurseForge (850 px).
 	public static Bitmap Summary(Bitmap[] cuts, string[] labels, string background, int gap, int margin, Font font) {
-		int labelH = (int)Math.Ceiling(font.GetHeight()) + 10;
-		int width = 2 * margin + gap * (cuts.Length - 1), height = 0;
-		foreach (var c in cuts) { width += c.Width; height = Math.Max(height, c.Height); }
-		height += labelH + 2 * margin;
+		float labelW = 0;
+		using (var probe = Graphics.FromImage(new Bitmap(1, 1)))
+			foreach (var l in labels) labelW = Math.Max(labelW, probe.MeasureString(l, font).Width);
+		int barsW = 0, height = 2 * margin + gap * (cuts.Length - 1);
+		foreach (var c in cuts) { barsW = Math.Max(barsW, c.Width); height += c.Height; }
+		int barX = margin + (int)Math.Ceiling(labelW) + gap;
+		int width = barX + barsW + margin;
 		var canvas = new Bitmap(width, height, PixelFormat.Format32bppArgb);
 		using (var g = Graphics.FromImage(canvas)) using (var bg = new Bitmap(background)) {
 			g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -76,20 +79,20 @@ public static class Cutout {
 			else
 				g.DrawImage(bg, 0, 0, width, height);
 			using (var dim = new SolidBrush(Color.FromArgb(100, 0, 0, 0))) g.FillRectangle(dim, 0, 0, width, height); // the bars stand out
-			int x = margin;
+			int y = margin;
 			using (var outline = new Pen(Color.Black, 5) { LineJoin = LineJoin.Round })
 			using (var gold = new SolidBrush(Color.FromArgb(255, 209, 0))) {
 				for (int i = 0; i < cuts.Length; i++) {
 					var size = g.MeasureString(labels[i], font);
 					using (var path = new GraphicsPath()) {
 						path.AddString(labels[i], font.FontFamily, (int)font.Style, g.DpiY * font.SizeInPoints / 72,
-							new PointF(x + (cuts[i].Width - size.Width) / 2, margin), StringFormat.GenericDefault);
+							new PointF(margin + labelW - size.Width, y + (cuts[i].Height - size.Height) / 2), StringFormat.GenericDefault);
 						g.DrawPath(outline, path);
 						g.FillPath(gold, path);
 					}
 					g.InterpolationMode = InterpolationMode.NearestNeighbor;
-					g.DrawImage(cuts[i], new Rectangle(x, margin + labelH, cuts[i].Width, cuts[i].Height));
-					x += cuts[i].Width + gap;
+					g.DrawImage(cuts[i], new Rectangle(barX, y, cuts[i].Width, cuts[i].Height));
+					y += cuts[i].Height + gap;
 				}
 			}
 		}
@@ -111,6 +114,6 @@ foreach ($shot in $Shots) {
 	$labels += $(if ($names[$style]) { $names[$style] } else { $style })
 }
 $font = New-Object Drawing.Font("Georgia", 22, [Drawing.FontStyle]::Bold, [Drawing.GraphicsUnit]::Pixel)
-$summary = [Cutout]::Summary($cuts, $labels, $Background, 56, 44, $font)
+$summary = [Cutout]::Summary($cuts, $labels, $Background, 24, 36, $font)
 $summary.Save((Join-Path $Out "summary.png"), [Drawing.Imaging.ImageFormat]::Png)
 "screens/summary.png"
